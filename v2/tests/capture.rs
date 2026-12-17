@@ -23,8 +23,8 @@ fn frozen_capture_cases_cover_both_splits_and_all_actions() {
     for case in &cases {
         assert!(ids.insert(&case.id), "duplicate id {}", case.id);
         assert!(
-            !case.message.trim().is_empty() && messages.insert(&case.message),
-            "{} has a blank or repeated message",
+            case.message.chars().count() > 1 && messages.insert(&case.message),
+            "{} has a truncated or repeated message",
             case.id
         );
         let propose = match case.action.as_str() {
@@ -44,6 +44,20 @@ fn frozen_capture_cases_cover_both_splits_and_all_actions() {
             "{} prior and query must be paired",
             case.id
         );
+        for field in [&case.prior, &case.query].into_iter().flatten() {
+            assert!(
+                !field.trim().is_empty(),
+                "{} has an empty retrieval label",
+                case.id
+            );
+        }
+        if case.action == "skip" {
+            assert!(
+                case.prior.is_none(),
+                "{} skip case has unrelated prior context",
+                case.id
+            );
+        }
         if matches!(case.action.as_str(), "replace" | "duplicate") {
             assert!(case.prior.is_some(), "{} needs an exact prior", case.id);
         }
