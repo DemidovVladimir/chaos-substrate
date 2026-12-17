@@ -21,7 +21,7 @@ sources = ["src/domain/ontology.rs", "src/domain/graph.rs", "src/application/thi
 sources = ["src/application/remember.rs", "src/application/forget.rs", "src/domain/fact.rs"]
 
 [pages.storage]
-sources = ["src/adapters/store.rs", "src/adapters/markdown.rs", "src/ports/mod.rs"]
+sources = ["src/adapters/store.rs", "src/adapters/markdown.rs", "src/ports/mod.rs", "src/entry/backup.rs"]
 
 [pages.import]
 sources = ["src/adapters/markdown.rs", "src/application/import.rs"]

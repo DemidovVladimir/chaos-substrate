@@ -32,8 +32,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 unicode-normalization = "0.1"
 
-[dev-dependencies]
 tempfile = "3"
+
+[dev-dependencies]
 ureq = { version = "3.5", default-features = false, features = ["json"] }
 
 # The database engine is large; this takes the program from 37 MB to 22 MB.
