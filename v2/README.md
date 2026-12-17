@@ -42,6 +42,7 @@ embedding model and no server of its own.
   model on your machine.
 - **Earlier versions**: when a fact changes, the new text replaces the old one, and the old one is
   kept with the date it ended. A search that hits the old text returns the current fact.
+  Each current fact uses one result slot and ranks by its best match across its versions.
 - **Same words, one fact**: two texts are the same fact when their words are (a BLAKE3 hash of the
   text without case, spacing, quotes, brackets and sentence punctuation). `Blood type: A+` and
   `Blood type: A-` stay different.
