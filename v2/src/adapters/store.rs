@@ -65,14 +65,14 @@ const ABOUT: &str = "MATCH (f:Fact)-[:ABOUT]->(t:Thing) RETURN f.print, labels(t
 const LINKS: &str = "MATCH (a:Thing)-[l]->(b:Thing) RETURN l.fact, a.name, type(l), b.name";
 
 /// Looks at the words of facts and earlier versions, then steps from an
-/// earlier version to its fact. A fact counts with its best match. One more
-/// than twice the limit is asked for, because several hits may be one fact.
+/// earlier version to its fact. A fact counts with its best match. Count the
+/// matched nodes before expanding all earlier versions for display.
 const SEARCH: &str = "MATCH (n:Fact|Past) \
      SEARCH n IN (FULLTEXT INDEX words FOR $words LIMIT $hits) SCORE AS s \
      OPTIONAL MATCH (now:Fact)-[:REPLACED]->(n) \
-     WITH coalesce(now, n) AS f, max(s) AS score \
+     WITH coalesce(now, n) AS f, max(s) AS score, count(*) AS matches \
      OPTIONAL MATCH (f)-[:REPLACED]->(p:Past) \
-     RETURN score, f.topic, f.text, collect(p.text), collect(p.until)";
+     RETURN score, f.topic, f.text, collect(p.text), collect(p.until), matches";
 
 /// The knowledge base in one folder.
 pub struct Store {
@@ -181,15 +181,31 @@ impl Facts for Store {
         if terms.is_empty() || limit == 0 {
             return Ok(Vec::new());
         }
-        let hits = i64::try_from(limit).unwrap_or(i64::MAX / 2).min(10_000) * 2 + 1;
+        let initial_window = i64::try_from(limit).unwrap_or(i64::MAX / 2).min(10_000) * 2 + 1;
+        let words = text(&terms.join(" "));
         let found = self.read(|db| {
-            let rows = db.query_with_params(
-                SEARCH,
-                params([
-                    ("words", text(&terms.join(" "))),
-                    ("hits", Value::Int(hits)),
-                ]),
-            )?;
+            let mut window = initial_window;
+            let rows = loop {
+                let rows = db
+                    .query_with_params(
+                        SEARCH,
+                        params([("words", words.clone()), ("hits", Value::Int(window))]),
+                    )?
+                    .rows;
+                if rows.len() >= limit || window == i64::MAX {
+                    break rows;
+                }
+                // A full index window can collapse to only a few facts.
+                // An incomplete window means the index exhausted its matches.
+                let scanned = rows.iter().try_fold(0, |total, row| match row.get(5) {
+                    Some(Value::Int(count)) => Ok(total + count),
+                    other => bail!("the search gave {other:?} as a match count"),
+                })?;
+                if scanned < window {
+                    break rows;
+                }
+                window = window.saturating_mul(2);
+            };
             let hit = |r: &Vec<Value>| -> Result<(f64, Row)> {
                 let past = past(r.get(3), r.get(4))?;
                 let hit = Row {
@@ -199,7 +215,7 @@ impl Facts for Store {
                 };
                 Ok((number(r.first())?, hit))
             };
-            rows.rows.iter().map(hit).collect::<Result<Vec<_>>>()
+            rows.iter().map(hit).collect::<Result<Vec<_>>>()
         })?;
         // Sorted here, so that equal scores always come in the same order.
         let mut found = found.unwrap_or_default();
