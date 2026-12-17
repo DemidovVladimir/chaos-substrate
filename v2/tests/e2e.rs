@@ -199,6 +199,23 @@ fn agents_follow_links_and_the_ontology_refuses_what_breaks_it() {
 #[test]
 fn a_writer_killed_at_any_moment_loses_nothing_that_was_confirmed() {
     let vault = tempfile::tempdir().unwrap();
+    let seed = "This write was acknowledged before any interruption.";
+    let control = program(vault.path())
+        .args(["remember", seed, "--words", "count", "--topic", "Numbers"])
+        .args(["--about", "Concept: Numbers"])
+        .output()
+        .unwrap();
+    assert!(
+        control.status.success(),
+        "uninterrupted write failed with {}: {}",
+        control.status,
+        String::from_utf8_lossy(&control.stderr)
+    );
+    let report: Value = serde_json::from_slice(&control.stdout).unwrap();
+    assert_eq!(report["stored"], true);
+
+    let staged = vault.path().join(".chaos-kb/new.rl");
+    let mut killed_with_staging = false;
     let mut confirmed = Vec::new();
     for n in 0..60 {
         let text = format!("Number {n}.");
@@ -214,14 +231,24 @@ fn a_writer_killed_at_any_moment_loses_nothing_that_was_confirmed() {
         let _ = writer.kill();
         if writer.wait().unwrap().success() {
             confirmed.push(text);
+        } else {
+            killed_with_staging |= staged.exists();
         }
     }
-    assert!(!confirmed.is_empty());
+    assert!(killed_with_staging, "no terminated writer reached staging");
+    assert!(
+        !confirmed.is_empty(),
+        "no write finished during the timed interruption trials"
+    );
     let mut agent = Agent::new(vault.path());
     let all = agent
         .call("kb_read", json!({"topics": ["Numbers"]}))
         .unwrap();
     let all = texts(&all);
+    assert!(
+        all.contains(&seed),
+        "the acknowledged control write is gone"
+    );
     for text in &confirmed {
         assert!(
             all.contains(&text.as_str()),
