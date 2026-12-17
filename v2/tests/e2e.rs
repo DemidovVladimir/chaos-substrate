@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn program(vault: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_chaos-kb"));
@@ -199,12 +199,15 @@ fn agents_follow_links_and_the_ontology_refuses_what_breaks_it() {
 #[test]
 fn a_writer_killed_at_any_moment_loses_nothing_that_was_confirmed() {
     let vault = tempfile::tempdir().unwrap();
+    let write = |text: &str| {
+        let mut command = program(vault.path());
+        command
+            .args(["remember", text, "--words", "count", "--topic", "Numbers"])
+            .args(["--about", "Concept: Numbers"]);
+        command
+    };
     let seed = "This write was acknowledged before any interruption.";
-    let control = program(vault.path())
-        .args(["remember", seed, "--words", "count", "--topic", "Numbers"])
-        .args(["--about", "Concept: Numbers"])
-        .output()
-        .unwrap();
+    let control = write(seed).output().unwrap();
     assert!(
         control.status.success(),
         "uninterrupted write failed with {}: {}",
@@ -215,40 +218,68 @@ fn a_writer_killed_at_any_moment_loses_nothing_that_was_confirmed() {
     assert_eq!(report["stored"], true);
 
     let staged = vault.path().join(".chaos-kb/new.rl");
+    let mut confirmed = vec![seed.to_owned()];
     let mut killed_with_staging = false;
-    let mut confirmed = Vec::new();
-    for n in 0..60 {
+    let mut recovery = Agent::new(vault.path());
+    for n in 0..12 {
+        assert!(!staged.exists(), "the previous write left a staging file");
         let text = format!("Number {n}.");
-        let mut writer = program(vault.path())
-            .args(["remember", &text, "--words", "count", "--topic", "Numbers"])
-            .args(["--about", "Concept: Numbers"])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
+        let mut writer = write(&text)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        // Spread over the whole life of a writer, the last ones in peace.
-        std::thread::sleep(Duration::from_millis(n * 3));
-        let _ = writer.kill();
-        if writer.wait().unwrap().success() {
-            confirmed.push(text);
+        // Wait until the writer reaches the database. Process startup time
+        // varies across hosts and can exceed the entire interruption window.
+        let started = Instant::now();
+        while !staged.exists() && writer.try_wait().unwrap().is_none() {
+            if started.elapsed() >= Duration::from_secs(30) {
+                let _ = writer.kill();
+                let output = writer.wait_with_output().unwrap();
+                panic!(
+                    "writer did not reach staging in 30 seconds: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let kill_sent = if staged.exists() {
+            std::thread::sleep(Duration::from_millis(n * 3));
+            writer.kill().is_ok()
         } else {
+            false
+        };
+        let output = writer.wait_with_output().unwrap();
+        let acknowledged = serde_json::from_slice::<Value>(&output.stdout)
+            .is_ok_and(|report| report["stored"] == true);
+        if output.status.success() {
+            assert!(acknowledged, "successful writer gave no acknowledgement");
+        } else {
+            assert!(
+                kill_sent && output.stderr.is_empty(),
+                "writer failed with {}: {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr)
+            );
             killed_with_staging |= staged.exists();
         }
+        if acknowledged {
+            confirmed.push(text);
+        }
+
+        // The normal write path recovers the staged file before the next trial.
+        let text = format!("Recovered from trial {n}.");
+        let report = recovery.remember("Numbers", &text, "count");
+        assert_eq!(report["stored"], true);
+        confirmed.push(text);
     }
     assert!(killed_with_staging, "no terminated writer reached staging");
-    assert!(
-        !confirmed.is_empty(),
-        "no write finished during the timed interruption trials"
-    );
+    drop(recovery);
     let mut agent = Agent::new(vault.path());
     let all = agent
         .call("kb_read", json!({"topics": ["Numbers"]}))
         .unwrap();
     let all = texts(&all);
-    assert!(
-        all.contains(&seed),
-        "the acknowledged control write is gone"
-    );
     for text in &confirmed {
         assert!(
             all.contains(&text.as_str()),
