@@ -472,6 +472,53 @@ mod tests {
     }
 
     #[test]
+    fn changing_page_and_directory_case_leaves_one_generated_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let copy = MarkdownCopy::new(root);
+        copy.write(&[fact("Work/Car", "Old fact.", "")]).unwrap();
+        let user_path = root.join("Work/Notes.md");
+        fs::write(&user_path, "A user note.").unwrap();
+
+        copy.write(&[fact("work/car", "Current fact.", "")])
+            .unwrap();
+
+        let generated: Vec<_> = copy.pages().unwrap().collect();
+        assert_eq!(generated.len(), 1);
+        assert!(
+            fs::read_to_string(&generated[0])
+                .unwrap()
+                .contains("Current fact.")
+        );
+        assert_eq!(fs::read_to_string(user_path).unwrap(), "A user note.");
+        assert_eq!(files(root).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn refresh_removes_a_stale_case_variant_when_the_filesystem_allows_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let copy = MarkdownCopy::new(root);
+        copy.write(&[fact("Work/Car", "Old fact.", "")]).unwrap();
+        let duplicate = root.join("work/car.md");
+        if duplicate.exists() {
+            return; // A case-insensitive filesystem cannot have this duplicate.
+        }
+        fs::create_dir_all(duplicate.parent().unwrap()).unwrap();
+        fs::copy(root.join("Work/Car.md"), &duplicate).unwrap();
+
+        copy.write(&[fact("work/car", "Current fact.", "")])
+            .unwrap();
+
+        assert_eq!(tree(root), ["work/car"]);
+        assert!(
+            fs::read_to_string(duplicate)
+                .unwrap()
+                .contains("Current fact.")
+        );
+    }
+
+    #[test]
     fn pages_that_differ_only_in_case_are_one_file() {
         let dir = tempfile::tempdir().unwrap();
         let copy = MarkdownCopy::new(dir.path());
