@@ -1,10 +1,10 @@
 [package]
 name = "chaos-kb"
-version = "2.2.0"
+version = "3.0.0"
 edition = "2024"
-rust-version = "1.91"
+rust-version = "1.99"
 license = "Apache-2.0"
-description = "Personal knowledge base for agents: Markdown notes, local embeddings, cosine search, and block fingerprints that answer 'is this already known?' instantly."
+description = "Personal knowledge base for agents: one fact per entry in an embedded Relate database, found by words, with an automatic Markdown copy."
 
 # Standalone crate inside the 1.0 repository; never a member of a parent workspace.
 [workspace]
@@ -22,19 +22,25 @@ clap = { version = "4", default-features = false, features = [
     "derive",
     "env",
 ] }
-# The dashboard's request parser (already in the build through ureq).
+# The dashboard's request parser.
 httparse = "1"
 pulldown-cmark = { version = "0.13", default-features = false }
-redb = "4"
+# The embedded database. Pinned: its file format is young. Without the default
+# features it stores properties as JSON and needs no Parquet.
+relate = { version = "=1.7.0", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 unicode-normalization = "0.1"
-# No gzip: ureq's 10 MB body cap counts compressed bytes, so a small gzip
-# response could inflate past it.
-ureq = { version = "3.5", default-features = false, features = ["rustls", "json"] }
 
 [dev-dependencies]
 tempfile = "3"
+ureq = { version = "3.5", default-features = false, features = ["json"] }
+
+# The database engine is large; this takes the program from 37 MB to 22 MB.
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
 
 [lints.rust]
 unsafe_code = "forbid"

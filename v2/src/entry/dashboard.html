@@ -71,7 +71,6 @@
   .switch select { padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); font-weight: 600; }
   .switch select:disabled { opacity: .5; cursor: progress; }
   .spacer { flex: 1; }
-  .toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); cursor: pointer; }
 
   button {
     border: 1px solid var(--line); background: var(--panel); border-radius: 8px;
@@ -82,16 +81,12 @@
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--panel); font-weight: 600; }
   button.danger { color: var(--bad); }
   button.danger.solid { background: var(--bad); border-color: var(--bad); color: var(--panel); }
-  button.link { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   /* ── layout ──────────────────────────────────────────────── */
   .banner { margin: 16px 20px 0; padding: 12px 16px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--panel); }
-  .banner.warn { border-color: var(--warn); background: var(--warn-soft); }
   .banner.bad { border-color: var(--bad); background: var(--bad-soft); }
-  .banner.ok { border-color: var(--ok); background: var(--ok-soft); }
   .banner p { margin: 0; }
-  .banner ul { margin: .4rem 0 0; padding-left: 1.2rem; }
   .grid { display: grid; gap: 16px; padding: 16px 20px 40px; grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); align-items: start; }
   @media (max-width: 1000px) { .grid { grid-template-columns: minmax(0, 1fr); } }
   .col { display: grid; gap: 16px; min-width: 0; }
@@ -102,72 +97,57 @@
   .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-top: 12px; }
   .stat { background: var(--sunk); border-radius: 8px; padding: 8px 10px; }
   .stat b { display: block; font-size: 1.25rem; overflow-wrap: anywhere; }
-  .stat.word b { font-size: 1rem; line-height: 1.9rem; }
   .stat span { color: var(--muted); font-size: 13px; }
 
-  .hash { font-family: var(--mono); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; color: var(--muted); cursor: copy; }
-  .hash:hover { color: var(--ink); }
-  .hash.none { cursor: default; font-style: italic; }
-  .hash.copied::after { content: "  copied"; font-family: var(--sans); color: var(--ok); }
-  .kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 10px; align-items: baseline; }
-  .kv > span { font-size: 12px; color: var(--faint); white-space: nowrap; }
-
-  details.explain { margin-top: 10px; font-size: 14px; color: var(--muted); }
-  details.explain summary { cursor: pointer; color: var(--accent); }
-  details.explain ol { margin: .4rem 0 0; padding-left: 1.2rem; }
-
-  /* ── notes ───────────────────────────────────────────────── */
-  .notesbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
-  .notesbar input { flex: 1 1 220px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
-  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 0 10px; padding: 0; list-style: none; font-size: 13px; color: var(--muted); }
-  .legend li { display: inline-flex; align-items: center; gap: 6px; }
-
-  .notes, .blocks { list-style: none; margin: 0; padding: 0; }
-  .notes > li { padding: 6px 0; }
-  .note { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
-  .note.flash { animation: flash 3.5s ease-out; }
+  /* ── topics ───────────────────────────────────────────────── */
+  .filterbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+  .filterbar input { flex: 1 1 220px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+  .topics, .facts { list-style: none; margin: 0; padding: 0; }
+  .topics > li { padding: 6px 0; }
+  .topic { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+  .topic.flash { animation: flash 3.5s ease-out; }
   @keyframes flash { 0%, 30% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 0 transparent; } }
-  .notehead { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 10px 12px; border: 0; border-radius: var(--radius); background: none; text-align: left; }
-  .notehead:hover { background: var(--sunk); }
+  .topichead { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 10px 12px; border: 0; border-radius: var(--radius); background: none; text-align: left; }
+  .topichead:hover { background: var(--sunk); }
   .caret { flex: none; width: 1em; color: var(--faint); transition: transform .15s; }
-  .note.open .caret { transform: rotate(90deg); }
-  .notehead .body { flex: 1; min-width: 0; display: grid; gap: 4px; }
-  .notehead .line1 { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+  .topic.open .caret { transform: rotate(90deg); }
+  .topichead .body { flex: 1; min-width: 0; display: grid; gap: 4px; }
+  .topichead .line1 { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
   .path { font-weight: 600; overflow-wrap: anywhere; }
   .count { font-size: 13px; color: var(--muted); }
-  .badge { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
-  .s-indexed { background: var(--ok-soft); color: var(--ok); }
-  .s-changed { background: var(--warn-soft); color: var(--warn); }
-  .s-new { background: var(--new-soft); color: var(--new); }
-  .s-removed { background: var(--bad-soft); color: var(--bad); }
-  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
-  .dot.in { background: var(--ok); }
-  .dot.out { background: var(--warn); }
-
-  .blocks { display: none; margin: 0 12px 12px 30px; border-left: 2px dashed var(--line); }
-  .note.open .blocks { display: block; }
-  .block { position: relative; margin: 8px 0 0 14px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
-  .block::before { content: ""; position: absolute; left: -16px; top: 18px; width: 14px; border-top: 2px dashed var(--line); }
-  .block.pending { border-color: var(--warn); }
-  .block.flash { animation: flash 3.5s ease-out; }
-  .block.focus { box-shadow: 0 0 0 3px var(--accent); }
-  .blockhead { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 13px; color: var(--muted); }
+  .facts { display: none; margin: 0 12px 12px 30px; border-left: 2px dashed var(--line); }
+  .topic.open .facts { display: block; }
+  .fact { position: relative; margin: 8px 0 0 14px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+  .fact::before { content: ""; position: absolute; left: -16px; top: 18px; width: 14px; border-top: 2px dashed var(--line); }
+  .fact.flash { animation: flash 3.5s ease-out; }
+  .fact.focus { box-shadow: 0 0 0 3px var(--accent); }
+  .facthead { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 13px; color: var(--muted); }
   .sec { font-weight: 600; color: var(--ink); }
   .text { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .blockactions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-  .blockactions button { padding: 3px 10px; font-size: 13px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .actions button { padding: 3px 10px; font-size: 13px; }
   .edit { display: grid; gap: 6px; margin-top: 8px; padding: 8px; border-radius: 8px; background: var(--sunk); }
+  .edit input { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
   .edit textarea { width: 100%; min-height: 70px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); font-family: var(--mono); font-size: 13px; }
-  .gone { margin: 0 12px 12px 42px; font-size: 14px; color: var(--muted); }
   .empty { padding: 16px; color: var(--muted); text-align: center; }
+
+  .words { margin: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+  .words span { padding: 0 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12.5px; }
+  .words .none { background: var(--warn-soft); color: var(--warn); }
+  .things { margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 12.5px; }
+  .things button { padding: 0 8px; border: 1px solid var(--accent); border-radius: 999px; background: none; color: var(--accent); font-size: 12.5px; }
+  .things button small { color: var(--muted); }
+  .links { margin: 4px 0 0; padding: 0; list-style: none; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+  .kinds details { margin-top: 8px; }
+  .kinds summary { cursor: pointer; }
+  .past { margin: 6px 0; padding: 0 0 0 10px; border-left: 2px solid var(--new); list-style: none; font-size: 13.5px; color: var(--muted); }
+  .past s { text-decoration-color: var(--new); }
 
   /* ── side panels ─────────────────────────────────────────── */
   form { display: grid; gap: 8px; margin: 0; }
   label { display: grid; gap: 3px; font-size: 13px; color: var(--muted); }
   form input, form textarea { padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); font-size: 14px; }
   form textarea { min-height: 76px; resize: vertical; }
-  .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
-  .pair input { width: 100%; min-width: 0; }
 
   /* ── phones ──────────────────────────────────────────────── */
   @media (max-width: 640px) {
@@ -175,23 +155,18 @@
     .banner { margin: 12px 16px 0; }
     .grid { padding: 12px 16px 32px; }
     .card { padding: 12px; }
-    .blocks { margin: 0 6px 10px 12px; }
-    .block { margin-left: 8px; }
-    .block::before { left: -10px; width: 8px; }
-    .gone { margin-left: 18px; }
-    .pair { grid-template-columns: minmax(0, 1fr); }
+    .facts { margin: 0 6px 10px 12px; }
+    .fact { margin-left: 8px; }
+    .fact::before { left: -10px; width: 8px; }
   }
   .result { font-size: 14px; }
   .result.ok { color: var(--ok); }
   .result.bad { color: var(--bad); }
   .answer { margin-top: 10px; display: grid; gap: 8px; }
   .verdict { padding: 8px 10px; border-radius: 8px; font-size: 14px; }
-  .verdict.ok { background: var(--ok-soft); }
-  .verdict.warn { background: var(--warn-soft); }
   .verdict.bad { background: var(--bad-soft); }
   .hits { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
   .hits button { width: 100%; text-align: left; display: grid; gap: 2px; padding: 6px 8px; }
-  .hits .score { font-family: var(--mono); font-size: 12px; color: var(--muted); }
   .log { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 420px; overflow: auto; }
   .log li { padding: 8px 10px; border-radius: 8px; background: var(--sunk); font-size: 13px; }
   .log li.bad { background: var(--bad-soft); }
@@ -207,46 +182,28 @@
   <label class="switch" id="switch" hidden>Knowledge base
     <select id="instance"></select>
   </label>
-  <span class="pill" id="state" role="status" aria-live="polite">Loading</span>
   <span class="spacer"></span>
-  <label class="toggle" title="Edits made in Obsidian or any editor are synced as soon as the dashboard sees them">
-    <input type="checkbox" id="auto"> Sync edits made outside the dashboard
-  </label>
-  <button class="primary" id="sync">Sync now</button>
+  <span class="pill" id="state" role="status" aria-live="polite">Loading</span>
 </header>
 
-<div class="banner" id="banner" hidden></div>
+<div class="banner bad" id="banner" hidden></div>
 
 <main class="grid">
   <div class="col">
     <section class="card" aria-labelledby="h-holds">
       <h2 id="h-holds">What the knowledge base holds</h2>
-      <p class="muted">Agents read the <b>index</b>. It is built from your notes by a sync. A fact on disk that the index does not hold yet is marked, and agents cannot find it until the next sync.</p>
+      <p class="muted">Agents find a fact by its text, its topic, its <b>search words</b> and what it said before. They follow the links between the <b>things</b> facts are about. The Markdown pages in the folder are a copy, written after every change.</p>
       <div class="stats" id="stats"></div>
-      <details class="explain">
-        <summary>How to read the notes</summary>
-        <ol>
-          <li><b>Fact</b>: one block, meaning a paragraph, a list item, a table or a code block. Its <b>fingerprint</b> is a BLAKE3 hash of its words. Case, spacing and sentence punctuation are ignored, so formatting-only edits keep it. A check for the same words looks the fingerprint up, without embedding.</li>
-          <li><b>Note</b>: its hash covers its fingerprints in order, each labelled with the headings above it. A sync compares it with the hash the index holds to find the notes that changed. Changing a fact, or moving it under another heading, changes it.</li>
-        </ol>
-        <p>Adding, replacing or removing a fact here changes the note, then syncs, and the changed note lights up. Click any hash to copy it.</p>
-      </details>
     </section>
 
-    <section class="card" aria-labelledby="h-notes">
-      <h2 id="h-notes">Notes</h2>
-      <div class="notesbar">
-        <input type="search" id="filter" placeholder="Filter notes and facts" aria-label="Filter notes and facts">
+    <section class="card" aria-labelledby="h-topics">
+      <h2 id="h-topics">Topics</h2>
+      <div class="filterbar">
+        <input type="search" id="filter" placeholder="Filter topics and facts" aria-label="Filter topics and facts">
         <button id="expand">Expand all</button>
         <button id="collapse">Collapse all</button>
       </div>
-      <ul class="legend" aria-label="Note states">
-        <li><span class="badge s-indexed">in the index</span> agents see it</li>
-        <li><span class="badge s-changed">changed</span> edited on disk, not synced</li>
-        <li><span class="badge s-new">new</span> on disk, never synced</li>
-        <li><span class="badge s-removed">deleted</span> gone from disk, still in the index</li>
-      </ul>
-      <ol class="notes" id="notes-list"></ol>
+      <ol class="topics" id="topics"></ol>
     </section>
   </div>
 
@@ -254,33 +211,44 @@
     <section class="card" aria-labelledby="h-add">
       <h2 id="h-add">Add a fact</h2>
       <form id="add">
-        <label>Fact, one per entry (plain words or Markdown)
+        <label>Fact, one full sentence
           <textarea id="add-text" required placeholder="I change the engine oil every 10 000 km."></textarea>
         </label>
-        <div class="pair">
-          <label>Note <input id="add-note" list="notes" placeholder="Inbox.md" autocomplete="off"></label>
-          <label>Heading <input id="add-heading" list="headings" placeholder="optional" autocomplete="off"></label>
-        </div>
-        <datalist id="notes"></datalist>
-        <datalist id="headings"></datalist>
+        <label>Search words that are not in it
+          <input id="add-words" required placeholder="service garage maintenance motor" autocomplete="off">
+        </label>
+        <label>What it is about, as Kind: Name; Kind: Name
+          <input id="add-about" required placeholder="Object: Car; Person: I" autocomplete="off">
+        </label>
+        <label>Links it states (optional), as Name RELATION Name
+          <input id="add-links" placeholder="I OWNS Car" autocomplete="off">
+        </label>
+        <label>Topic <input id="add-topic" list="topic-names" placeholder="Inbox" autocomplete="off"></label>
+        <datalist id="topic-names"></datalist>
         <div><button type="submit" class="primary">Remember</button></div>
         <p class="result" id="add-result" aria-live="polite"></p>
       </form>
     </section>
 
     <section class="card" aria-labelledby="h-ask">
-      <h2 id="h-ask">Try a question</h2>
-      <p class="muted">See what an agent would get: <code>check</code> says whether it is known; <code>topics</code> lists the closest passages.</p>
+      <h2 id="h-ask">Try a search</h2>
+      <p class="muted">What an agent gets for these words. Search compares words, not meanings.</p>
       <form id="ask">
-        <label>Question or task <input id="ask-q" required placeholder="How often do I change the oil?" autocomplete="off"></label>
-        <div><button type="submit">Ask the index</button></div>
+        <label>Words <input id="ask-words" required placeholder="car engine oil service" autocomplete="off"></label>
+        <div><button type="submit">Search</button></div>
       </form>
       <div class="answer" id="answer" aria-live="polite"></div>
     </section>
 
+    <section class="card" aria-labelledby="h-things">
+      <h2 id="h-things">Things</h2>
+      <p class="muted">What the facts are about. Click a name to see its facts.</p>
+      <div class="kinds" id="kinds"></div>
+    </section>
+
     <section class="card" aria-labelledby="h-log">
       <h2 id="h-log">Activity</h2>
-      <ol class="log" id="log"><li class="muted">Changes made here, and syncs, show up here with the notes they changed.</li></ol>
+      <ol class="log" id="log"><li class="muted">Changes made here show up in this list.</li></ol>
     </section>
   </aside>
 </main>
@@ -292,7 +260,7 @@
 
 const $ = (id) => document.getElementById(id);
 
-/** An element with text children only: nothing from the notes is parsed as HTML. */
+/** An element with text children only: nothing from the facts is parsed as HTML. */
 function el(tag, props, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(props || {})) {
@@ -309,32 +277,12 @@ function el(tag, props, ...children) {
   return node;
 }
 
-/** A full hash that copies itself when clicked. */
-function hash(value, none) {
-  if (!value) return el("code", { class: "hash none" }, none || "none");
-  const code = el("code", {
-    class: "hash", title: "Click to copy",
-    onclick: (event) => {
-      event.stopPropagation();
-      if (!navigator.clipboard) return;
-      navigator.clipboard.writeText(value).then(() => {
-        code.classList.add("copied");
-        setTimeout(() => code.classList.remove("copied"), 1200);
-      }, () => {});
-    },
-  }, value);
-  return code;
-}
-
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-const lines = (l) => (l[0] === l[1] ? `line ${l[0]}` : `lines ${l[0]}–${l[1]}`);
-const words = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-const blockKey = (path, block) => `${path}|${block.fingerprint}`;
-
-function store(key, value) {
-  try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); } catch (e) {}
-  return null;
-}
+const past = (fact) => fact.replaced || [];
+const about = (fact) => fact.about || [];
+const links = (fact) => fact.links || [];
+/** `Account: Nordbank` → its kind and its name. */
+const split = (thing) => [thing.slice(0, thing.indexOf(": ")), thing.slice(thing.indexOf(": ") + 2)];
 
 // ── talking to the server ──────────────────────────────────────────────────
 
@@ -351,82 +299,58 @@ async function api(path, body) {
 /** Run a tool exactly as an agent would (`kb_<name>`) on the instance shown, arguments that are empty left out. */
 function tool(name, args) {
   const given = {};
-  for (const [key, value] of Object.entries(args || {})) {
-    if (value !== undefined && value !== null && value !== "") given[key] = value;
-  }
+  for (const [key, value] of Object.entries(args || {})) if (value !== "") given[key] = value;
   if (instance !== null) given.instance = instance;
   return api(`/api/tools/kb_${name}`, given);
 }
 
 // ── state ──────────────────────────────────────────────────────────────────
 
-let view = null;            // the last overview
-let viewText = "";          // its JSON, so an unchanged poll draws nothing
-let instance = null;        // the knowledge base shown, named in every request once the first overview said which
-let known = [];             // every configured knowledge base, from the last overview
-let busy = false;           // a change or sync is running
-let offline = null;         // why the server cannot be reached
-let autoFailedAt = null;    // the notes (paths and hashes) when an automatic sync last failed
-const open = new Set();     // expanded notes
-let flashed = { notes: new Set(), blocks: new Set() };
-let focused = new Set();    // block keys a question pointed at
-let editing = null;         // { key, mode: "replace" | "remove", draft, fresh }
+let view = null;         // the last overview
+let viewText = "";       // its JSON, so an unchanged poll draws nothing
+let instance = null;     // the knowledge base shown, named in every request once the first overview said which
+let known = [];          // every configured knowledge base
+let busy = false;        // a change is running
+let problem = null;      // why the facts cannot be read
+let flashed = new Set(); // texts that just changed
+let focused = null;      // the text a search result pointed at
+let editing = null;      // { text, mode: "edit" | "remove", draft }
+const open = new Set();  // expanded pages
 
-const needsSync = (v) => v && !v.synced;
-const notesKey = (v) => v.notes.map((n) => `${n.path}:${n.hash}`).join("|");
+/** The page of a topic: `Car > Oil` → `Car`. */
+const pageOf = (topic) => topic.split(" > ")[0];
 
 /** Read the overview; draw only when it, or reaching the server, changed. */
 async function refresh() {
   const asked = instance;
   const next = await api(asked === null ? "/api/overview" : `/api/overview?instance=${encodeURIComponent(asked)}`);
-  if (instance !== asked) return view; // switched meanwhile: this one is for the other knowledge base
+  if (instance !== asked) return; // switched meanwhile: this one is for the other knowledge base
   instance = next.instance;
   known = next.instances;
   const text = JSON.stringify(next);
-  if (text !== viewText || offline !== null) {
-    offline = null;
-    view = next;
-    viewText = text;
-    render();
-  }
-  return view;
+  if (text === viewText && problem === null) return;
+  const state = (f) => JSON.stringify([f.text, f.topic, f.words, f.about, f.links]);
+  const before = new Set((view ? view.facts : next.facts).map(state));
+  flashed = new Set(next.facts.filter((f) => !before.has(state(f))).map((f) => f.text));
+  if (flashed.size) setTimeout(() => { flashed = new Set(); if (!editing) render(); }, 3600);
+  problem = null;
+  view = next;
+  viewText = text;
+  render();
 }
 
-/** Notes whose hash differs between two overviews, and blocks new in `after`. */
-function difference(before, after) {
-  const was = new Map(((before && before.notes) || []).map((n) => [n.path, n]));
-  const notes = new Set();
-  const blocks = new Set();
-  for (const n of after.notes) {
-    const old = was.get(n.path);
-    if (!old || old.hash !== n.hash || old.state !== n.state) notes.add(n.path);
-    const had = new Set(((old && old.blocks) || []).map((l) => l.fingerprint));
-    for (const l of n.blocks) if (!had.has(l.fingerprint)) blocks.add(blockKey(n.path, l));
-    was.delete(n.path);
-  }
-  for (const path of was.keys()) notes.add(path);
-  return { notes, blocks };
-}
-
-/**
- * Run one change: `work` calls the tools and returns a sentence for the
- * activity log. The overview is read again afterwards, and what changed
- * lights up.
- */
-async function change(title, work, quiet) {
-  if (busy) return null;
+/** Run one change: `work` calls the tool and returns a sentence for the activity list. */
+async function change(title, work) {
+  if (busy) return;
   busy = true;
   render();
-  const before = view;
   try {
-    const sentence = await work();
-    const after = await refresh();
-    flashed = difference(before, after);
-    if (!quiet || flashed.notes.size) record(title, sentence, before, after);
-    setTimeout(() => { flashed = { notes: new Set(), blocks: new Set() }; render(); }, 3600);
-    return after;
+    const [sentence, report] = await work();
+    editing = null;
+    record(title, report.warning ? `${sentence} Warning: ${report.warning}` : sentence, Boolean(report.warning));
+    await refresh();
   } catch (e) {
-    record(title, e.message, before, null, true);
+    record(title, e.message, true);
     throw e;
   } finally {
     busy = false;
@@ -434,86 +358,40 @@ async function change(title, work, quiet) {
   }
 }
 
-function record(title, sentence, before, after, failed) {
+function record(title, sentence, bad) {
   const log = $("log");
   if (log.firstElementChild && log.firstElementChild.classList.contains("muted")) log.firstElementChild.remove();
-  const changed = after ? [...difference(before, after).notes] : [];
   const where = known.length > 1 ? `${instance}: ` : "";
-  log.prepend(el("li", { class: failed ? "bad" : "" },
-    el("time", {}, new Date().toLocaleTimeString()), el("b", {}, where + title), el("div", {}, sentence),
-    changed.length ? el("div", {}, "Notes changed: ", changed.join(", ")) : null));
+  log.prepend(el("li", { class: bad ? "bad" : "" },
+    el("time", {}, new Date().toLocaleTimeString()), el("b", {}, where + title), el("div", {}, sentence)));
   while (log.children.length > 40) log.lastElementChild.remove();
 }
 
 // ── drawing ────────────────────────────────────────────────────────────────
-
-const STATES = {
-  indexed: ["s-indexed", "in the index"],
-  changed: ["s-changed", "changed"],
-  new: ["s-new", "new"],
-  removed: ["s-removed", "deleted"],
-};
 
 function render() {
   drawTop();
   drawSwitch();
   if (!view) return;
   drawStats();
-  drawNotes();
-  drawLists();
+  drawTopics();
+  drawThings();
+  const topics = [...new Set(view.facts.map((f) => f.topic))];
+  $("topic-names").replaceChildren(...topics.map((t) => el("option", { value: t })));
 }
 
 function drawTop() {
   const pill = $("state");
   const banner = $("banner");
-  $("sync").disabled = busy || !view;
-  banner.hidden = true;
-  banner.replaceChildren();
-  if (offline) {
-    pill.className = "pill bad";
-    pill.textContent = "Dashboard server not reachable";
-    banner.className = "banner bad";
-    banner.hidden = false;
-    banner.append(el("p", {}, `Cannot reach chaos-kb: ${offline}. Is \`chaos-kb dashboard\` still running?`));
-    return;
-  }
-  if (!view) return;
-  $("vault").textContent = `${view.vault} · v${view.version}`;
-  if (busy) {
-    pill.className = "pill busy";
-    pill.textContent = "Working: updating notes and index";
-    return;
-  }
-  const p = view.pending;
-  const pending = p.added.length + p.changed.length + p.removed.length;
-  if (view.indexed_embedder === null) {
-    pill.className = "pill warn";
-    pill.textContent = "Not indexed yet";
-    banner.className = "banner warn";
-    banner.append(el("p", {}, "The index is empty, so agents find nothing yet. ",
-      el("button", { class: "link", onclick: () => syncNow(false) }, "Sync now"), " to build it."));
-  } else if (view.indexed_embedder !== view.embedder) {
-    pill.className = "pill warn";
-    pill.textContent = "Embedding model changed";
-    banner.className = "banner warn";
-    banner.append(el("p", {}, `The index was built with ${view.indexed_embedder}, but ${view.embedder} is configured. Same-word checks still work; search by meaning waits for a sync, which re-embeds every passage.`));
-  } else if (pending) {
-    pill.className = "pill warn";
-    pill.textContent = `${plural(pending, "note", "notes")} not in the index yet`;
-    banner.className = "banner warn";
-    const list = el("ul", {},
-      p.added.map((n) => el("li", {}, `new: ${n}`)),
-      p.changed.map((n) => el("li", {}, `changed: ${n}`)),
-      p.removed.map((n) => el("li", {}, `deleted from disk: ${n}`)));
-    banner.append(el("p", {}, "These notes changed on disk since the last sync, and agents still see the old version. ",
-      el("button", { class: "link", onclick: () => syncNow(false) }, "Sync now"),
-      $("auto").checked && autoFailedAt === notesKey(view) ? " (the automatic sync failed: see Activity)" : ""), list);
-  } else {
-    pill.className = "pill ok";
-    pill.textContent = "In sync: agents see every fact below";
-    return;
-  }
-  banner.hidden = false;
+  banner.hidden = problem === null;
+  banner.textContent = problem === null ? "" : `The facts cannot be read: ${problem}`;
+  if (view) $("vault").textContent = `${view.vault} · v${view.version}`;
+  const [kind, text] = problem !== null ? ["bad", "Not reachable"]
+    : !view ? ["busy", "Loading"]
+    : busy ? ["busy", "Saving"]
+    : ["ok", "Agents see every fact below"];
+  pill.className = `pill ${kind}`;
+  pill.textContent = text;
 }
 
 /** The switch between knowledge bases, shown only when there are several. */
@@ -532,216 +410,155 @@ function drawSwitch() {
 }
 
 function drawStats() {
-  const blocks = view.notes.reduce((n, note) => n + note.blocks.length, 0);
-  const onDisk = view.notes.filter((n) => n.state !== "removed").length;
-  const stat = (value, label, word) => el("div", { class: word ? "stat word" : "stat" }, el("b", {}, value), el("span", {}, label));
+  const facts = view.facts;
+  const stat = (value, label) => el("div", { class: "stat" }, el("b", {}, value), el("span", {}, label));
   $("stats").replaceChildren(
-    stat(onDisk, "notes on disk"),
-    stat(blocks, "facts"),
-    stat(view.chunks, "passages in the index"),
-    stat(view.vectors, "embeddings stored"),
-    stat(view.embedder.split("|")[0], "embedding model", true));
+    stat(facts.length, "facts"),
+    stat(new Set(facts.map((f) => f.topic)).size, "topics"),
+    stat(new Set(facts.flatMap(about)).size, "things"),
+    stat(new Set(facts.flatMap(links)).size, "links between them"),
+    stat(facts.filter((f) => !f.words || !about(f).length).length, "facts without search words or things"),
+    stat(facts.reduce((n, f) => n + past(f).length, 0), "earlier versions kept"));
 }
 
-function drawNotes() {
+function drawTopics() {
   const query = $("filter").value.trim().toLowerCase();
-  const has = (text) => text.toLowerCase().includes(query);
-  const list = $("notes-list");
-  const scroll = window.scrollY;
-  const items = [];
-  for (const note of view.notes) {
-    const blocks = !query || has(note.path)
-      ? note.blocks
-      : note.blocks.filter((l) => has(l.text) || has(l.section));
-    if (query && !has(note.path) && !blocks.length) continue;
-    items.push(drawNote(note, blocks, Boolean(query) && !has(note.path)));
+  const has = (fact) => [fact.topic, fact.text, fact.words || "", ...about(fact), ...links(fact), ...past(fact).map((p) => p.text)]
+    .some((text) => text.toLowerCase().includes(query));
+  const pages = new Map();
+  for (const fact of view.facts.filter(has)) {
+    const page = pageOf(fact.topic);
+    if (!pages.has(page)) pages.set(page, []);
+    pages.get(page).push(fact);
   }
-  if (!items.length) items.push(el("li", { class: "empty" }, query ? "No note or fact matches the filter." : "The vault has no notes yet. Add a fact on the right."));
-  list.replaceChildren(...items);
+  const items = [...pages].map(([page, facts]) => drawPage(page, facts, query !== ""));
+  if (!items.length) items.push(el("li", { class: "empty" }, query ? "No fact matches the filter." : "No facts yet. Add one on the right."));
+  const scroll = window.scrollY;
+  $("topics").replaceChildren(...items);
   window.scrollTo(0, scroll);
 }
 
-function drawNote(note, blocks, filtered) {
-  const [cls, label] = STATES[note.state];
-  const isOpen = open.has(note.path) || (filtered && blocks.length > 0);
-  const facts = note.state === "removed" ? "" : plural(note.blocks.length, "fact", "facts");
-  const passages = note.chunks ? plural(note.chunks, "passage", "passages") + " in the index" : "no passages in the index";
-  const head = el("button", {
-    class: "notehead", "aria-expanded": String(isOpen),
-    onclick: () => { if (open.has(note.path)) open.delete(note.path); else open.add(note.path); render(); },
-  },
-    el("span", { class: "caret", "aria-hidden": "true" }, "▸"),
-    el("span", { class: "body" },
-      el("span", { class: "line1" },
-        el("span", { class: "path" }, note.path),
-        el("span", { class: `badge ${cls}` }, label),
-        el("span", { class: "count" }, [facts, passages].filter(Boolean).join(" · "))),
-      el("span", { class: "kv" },
-        el("span", {}, "note hash"), hash(note.hash, "gone from disk"),
-        note.indexed_hash !== note.hash ? [el("span", {}, "index holds"), hash(note.indexed_hash, "nothing yet")] : null)));
-  const li = el("li", {}, el("div", {
-    class: `note${isOpen ? " open" : ""}${flashed.notes.has(note.path) ? " flash" : ""}`, "data-path": note.path,
-  }, head,
-    note.state === "removed"
-      ? (isOpen ? el("p", { class: "gone" }, `Deleted from disk. The index still holds ${plural(note.chunks, "passage", "passages")} from it until the next sync.`) : null)
-      : el("ol", { class: "blocks" }, isOpen ? blocks.map((block) => drawBlock(note, block)) : [])));
-  return li;
+/** Every thing by kind, with its number of facts. */
+function drawThings() {
+  const counts = new Map();
+  for (const thing of view.facts.flatMap(about)) counts.set(thing, (counts.get(thing) || 0) + 1);
+  const kinds = new Map();
+  for (const [thing, count] of [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
+    const [kind] = split(thing);
+    if (!kinds.has(kind)) kinds.set(kind, []);
+    kinds.get(kind).push(chip(thing, count));
+  }
+  const shown = new Set([...$("kinds").querySelectorAll("details[open]")].map((d) => d.dataset.kind));
+  $("kinds").replaceChildren(...[...kinds].sort().map(([kind, chips]) =>
+    el("details", { "data-kind": kind, open: shown.has(kind) },
+      el("summary", {}, `${kind} `, el("span", { class: "count" }, chips.length)), el("p", { class: "things" }, chips))));
 }
 
-function drawBlock(note, block) {
-  const key = blockKey(note.path, block);
-  const focus = focused.has(`${note.path}:${block.lines[0]}`);
+/** A thing as a button that shows the facts with its name. */
+function chip(thing, count) {
+  const [kind, name] = split(thing);
+  return el("button", { type: "button", title: kind, onclick: () => { $("filter").value = name; render(); } },
+    name, count ? el("small", {}, ` ${count}`) : null);
+}
+
+function drawPage(page, facts, filtered) {
+  const isOpen = open.has(page) || filtered;
+  const flash = facts.some((f) => flashed.has(f.text));
+  return el("li", {}, el("div", { class: `topic${isOpen ? " open" : ""}${flash ? " flash" : ""}` },
+    el("button", {
+      class: "topichead", "aria-expanded": String(isOpen),
+      onclick: () => { if (open.has(page)) open.delete(page); else open.add(page); render(); },
+    },
+      el("span", { class: "caret", "aria-hidden": "true" }, "▸"),
+      el("span", { class: "body" }, el("span", { class: "line1" },
+        el("span", { class: "path" }, page),
+        el("span", { class: "count" }, plural(facts.length, "fact", "facts"))))),
+    el("ol", { class: "facts" }, isOpen ? facts.map(drawFact) : [])));
+}
+
+function drawFact(fact) {
+  const section = fact.topic.split(" > ").slice(1).join(" > ");
+  const words = fact.words ? fact.words.split(" ").map((w) => el("span", {}, w)) : el("span", { class: "none" }, "no search words yet");
   const item = el("li", {
-    class: `block${block.indexed ? "" : " pending"}${flashed.blocks.has(key) ? " flash" : ""}${focus ? " focus" : ""}`,
-    "data-at": `${note.path}:${block.lines[0]}`,
+    class: `fact${flashed.has(fact.text) ? " flash" : ""}${focused === fact.text ? " focus" : ""}`,
   },
-    el("div", { class: "blockhead" },
-      el("span", { class: "sec" }, block.section || "above the first heading"),
-      el("span", {}, lines(block.lines)),
-      el("span", {}, el("span", { class: `dot ${block.indexed ? "in" : "out"}` }), " ",
-        block.indexed ? "in the index" : "not in the index yet")),
-    el("p", { class: "text" }, block.text),
-    el("div", { class: "kv" }, el("span", {}, "fingerprint"), hash(block.fingerprint)));
-  if (editing && editing.key === key) {
-    item.append(editing.mode === "remove" ? removeBox(note, block) : replaceBox(note, block));
+    el("div", { class: "facthead" }, section ? el("span", { class: "sec" }, section) : null, el("span", {}, fact.added)),
+    el("p", { class: "text" }, fact.text),
+    el("p", { class: "words" }, words),
+    el("p", { class: "things" }, el("span", { class: "muted" }, about(fact).length ? "about" : "does not say what it is about"), about(fact).map((t) => chip(t))),
+    links(fact).length ? el("ul", { class: "links" }, links(fact).map((l) => el("li", {}, l))) : null,
+    past(fact).length ? el("ul", { class: "past" }, past(fact).map((p) => el("li", {}, `until ${p.until}: `, el("s", {}, p.text)))) : null);
+  if (editing && editing.text === fact.text) {
+    item.append(editing.mode === "remove" ? removeBox(fact) : editBox());
   } else {
-    item.append(el("div", { class: "blockactions" },
-      el("button", { disabled: busy, onclick: () => { editing = { key, mode: "replace", draft: block.source, fresh: true }; render(); } }, "Replace"),
-      el("button", { class: "danger", disabled: busy, onclick: () => { editing = { key, mode: "remove" }; render(); } }, "Remove")));
+    item.append(el("div", { class: "actions" },
+      el("button", { disabled: busy, onclick: () => { editing = { text: fact.text, mode: "edit", draft: { text: fact.text, words: fact.words || "", about: about(fact).join("; "), links: links(fact).join("; "), topic: fact.topic } }; render(); } }, "Change"),
+      el("button", { class: "danger", disabled: busy, onclick: () => { editing = { text: fact.text, mode: "remove" }; render(); } }, "Remove")));
   }
   return item;
 }
 
-function removeBox(note, block) {
+const cancel = () => el("button", { onclick: () => { editing = null; render(); } }, "Cancel");
+
+function removeBox(fact) {
+  const versions = past(fact).length ? `, with ${plural(past(fact).length, "earlier version", "earlier versions")}` : "";
   return el("div", { class: "edit" },
-    el("p", {}, `Remove this fact from ${note.path}? A copy with the same words elsewhere in this note goes too. The note is rewritten, then the index is synced.`),
-    el("div", { class: "blockactions" },
-      el("button", { class: "danger solid", disabled: busy, onclick: () => removeBlock(note, block) }, "Remove"),
-      el("button", { onclick: () => { editing = null; render(); } }, "Cancel")));
+    el("p", {}, `Remove this fact for good${versions}?`),
+    el("div", { class: "actions" },
+      el("button", { class: "danger solid", disabled: busy, onclick: () => remove(fact) }, "Remove"), cancel()));
 }
 
-function replaceBox(note, block) {
-  const heading = innermost(block.section);
-  const area = el("textarea", { "aria-label": "New text", oninput: () => { editing.draft = area.value; } });
-  area.value = editing.draft;
-  if (editing.fresh) {
-    editing.fresh = false;
-    setTimeout(() => area.focus(), 0);
-  }
+function editBox() {
+  const draft = editing.draft;
+  const field = (tag, key, label) => {
+    const input = el(tag, { oninput: () => { draft[key] = input.value; }, list: key === "topic" ? "topic-names" : null });
+    input.value = draft[key];
+    return el("label", {}, label, input);
+  };
   return el("div", { class: "edit" },
-    area,
-    el("small", {}, heading
-      ? `The new text goes under “${heading}” in ${note.path}, then the old one is removed.`
-      : `This fact sits above the first heading, so the new text goes at the end of ${note.path}; then the old one is removed.`),
-    el("div", { class: "blockactions" },
-      el("button", { class: "primary", disabled: busy, onclick: () => replaceBlock(note, block, area.value) }, "Save"),
-      el("button", { onclick: () => { editing = null; render(); } }, "Cancel")));
+    field("textarea", "text", "Fact"), field("input", "words", "Search words"),
+    field("input", "about", "What it is about, as Kind: Name; Kind: Name"), field("input", "links", "Links it states, as Name RELATION Name"), field("input", "topic", "Topic"),
+    el("small", {}, "When the words of the fact change, the old text is kept as an earlier version."),
+    el("div", { class: "actions" },
+      el("button", { class: "primary", disabled: busy, onclick: () => save(editing.text, draft) }, "Save"), cancel()));
 }
-
-function drawLists() {
-  const notes = view.notes.filter((n) => n.state !== "removed");
-  $("notes").replaceChildren(...notes.map((n) => el("option", { value: n.path })));
-  const chosen = $("add-note").value.trim();
-  const path = chosen && !/\.md$/i.test(chosen) ? `${chosen}.md` : chosen;
-  const headings = new Set();
-  for (const n of notes) {
-    if (path && n.path !== path) continue;
-    for (const l of n.blocks) { const h = innermost(l.section); if (h) headings.add(h); }
-  }
-  $("headings").replaceChildren(...[...headings].sort().map((h) => el("option", { value: h })));
-}
-
-const innermost = (section) => (section ? section.split(" > ").pop() : "");
 
 // ── actions ────────────────────────────────────────────────────────────────
 
-/** Show another knowledge base: read its overview, and name it in every tool call from now on. */
-async function switchTo(name) {
-  if (busy || name === instance) { drawSwitch(); return; }
-  instance = name;
-  view = null;
-  viewText = "";
-  open.clear();
-  focused = new Set();
-  editing = null;
-  flashed = { notes: new Set(), blocks: new Set() };
-  autoFailedAt = null;
-  for (const id of ["notes-list", "stats", "answer"]) $(id).replaceChildren();
-  $("add-result").textContent = "";
-  $("vault").textContent = "connecting…";
-  $("state").className = "pill busy";
-  $("state").textContent = "Loading";
-  render();
-  await tick();
+function remove(fact) {
+  change("Removed", async () => {
+    const r = await tool("forget", { text: fact.text });
+    return [r.removed.length ? `“${fact.text}”` : "Nothing: the fact was gone already.", r];
+  }).catch(() => {});
 }
 
-async function syncNow(automatic) {
-  try {
-    await change(automatic ? "Automatic sync" : "Sync", async () => {
-      const r = await tool("sync", {});
-      const moved = r.added.length + r.changed.length + r.removed.length;
-      return moved
-        ? `Took in ${plural(moved, "note", "notes")} and embedded ${plural(r.embedded, "passage", "passages")}.`
-        : "Nothing had changed.";
-    }, automatic);
-  } catch (e) {
-    if (automatic && view) autoFailedAt = notesKey(view);
-  }
-}
-
-async function removeBlock(note, block) {
-  try {
-    await change("Removed", async () => {
-      const r = await tool("forget", { text: block.source, note: note.path });
-      editing = null;
-      if (!r.removed.length) return `Nothing removed: those words are no longer stored in ${note.path}. The note changed; the list is current again.`;
-      return `Removed ${plural(r.removed.length, "block", "blocks")} from ${note.path} (${r.removed.map((at) => lines(at.lines)).join(", ")}).`;
-    });
-  } catch (e) { render(); }
-}
-
-async function replaceBlock(note, block, text) {
-  if (!text.trim()) return;
-  if (words(text) === words(block.source)) { editing = null; render(); return; }
-  try {
-    await change("Replaced", async () => {
-      // The new text first: if it is refused, the old one stays.
-      const added = await tool("remember", { text, note: note.path, heading: innermost(block.section) });
-      const atOld = (at) => at.note === note.path && at.lines[0] === block.lines[0] && at.lines[1] === block.lines[1];
-      editing = null;
-      if (!added.stored && added.known_at.some(atOld)) return `Nothing changed in ${note.path}: the new words are the old ones.`;
-      const gone = await tool("forget", { text: block.source, note: note.path });
-      const where = added.stored
-        ? `Stored the new text in ${added.note}`
-        : `The new words were already stored at ${added.known_at.map((at) => `${at.note} ${lines(at.lines)}`).join(", ")}`;
-      return `${where} and removed ${plural(gone.removed.length, "old block", "old blocks")} from ${note.path}.`;
-    });
-  } catch (e) { render(); }
+function save(old, draft) {
+  change("Changed", async () => {
+    const r = await api("/api/tools/kb_remember", { ...draft, replaces: old, instance });
+    open.add(pageOf(r.topic));
+    return [r.replaced ? `“${r.replaced}” is now “${draft.text}”` : `“${draft.text}” under ${r.topic}`, r];
+  }).catch(() => {});
 }
 
 $("add").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const text = $("add-text").value;
   const out = $("add-result");
+  const text = $("add-text").value;
   out.className = "result";
   out.textContent = "Storing…";
   try {
-    let report = null;
     await change("Added", async () => {
-      report = await tool("remember", { text, note: $("add-note").value.trim(), heading: $("add-heading").value.trim() });
-      if (report.stored) return `Stored the fact in ${report.note}.`;
-      return `Nothing written: the same words are already stored at ${report.known_at.map((at) => `${at.note} (${at.section || "top"}, ${lines(at.lines)})`).join(", ")}.`;
+      const r = await tool("remember", { text, words: $("add-words").value, about: $("add-about").value, links: $("add-links").value, topic: $("add-topic").value.trim() });
+      open.add(pageOf(r.topic));
+      out.className = r.stored ? "result ok" : "result";
+      out.textContent = r.stored ? `Stored under ${r.topic}.`
+        : `Already stored under ${r.topic}${r.gained ? "; it gained what it lacked" : ""}.`;
+      for (const { thing, similar } of r.new_things || []) {
+        if (similar) out.textContent += ` ${thing} is new; stored already: ${similar.join(", ")}.`;
+      }
+      if (r.stored) for (const id of ["text", "words", "about", "links"]) $(`add-${id}`).value = "";
+      return [r.stored ? `“${text.trim()}” under ${r.topic}` : `Nothing new: the same words are stored under ${r.topic}.`, r];
     });
-    if (report.stored) {
-      out.className = "result ok";
-      out.textContent = `Stored in ${report.note}. The index has it now.`;
-      $("add-text").value = "";
-      open.add(report.note);
-      render();
-    } else {
-      out.className = "result";
-      out.textContent = `Already known word for word at ${report.known_at.map((at) => `${at.note}, ${lines(at.lines)}`).join("; ")}. Nothing was written.`;
-    }
   } catch (e) {
     out.className = "result bad";
     out.textContent = e.message;
@@ -750,95 +567,58 @@ $("add").addEventListener("submit", async (event) => {
 
 $("ask").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const query = $("ask-q").value.trim();
   const box = $("answer");
-  box.replaceChildren(el("p", { class: "muted" }, "Asking…"));
   const asked = instance;
-  const [check, topics] = await Promise.allSettled([
-    tool("check", { query }),
-    tool("topics", { task: query, limit: 6 }),
-  ]);
-  if (instance !== asked) return; // switched meanwhile
-  const parts = [];
-  if (check.status === "fulfilled") {
-    const c = check.value;
-    const line = (view ? view.min_score : 0.38).toFixed(2);
-    const score = c.score === undefined ? "" : ` (similarity ${c.score.toFixed(3)}, line ${line})`;
-    const verdict = {
-      exact: ["ok", "Known: the same words are stored."],
-      similar: ["ok", `Probably known: a passage means about the same${score}.`],
-      absent: ["bad", `Not known: nothing comes close enough${score}.`],
-    }[c.presence];
-    parts.push(el("div", { class: `verdict ${verdict[0]}` }, el("b", {}, "check: "), verdict[1]));
-    if (c.matches && c.matches.length) parts.push(hitList(c.matches.map((m) => ({
-      note: m.note, lines: m.lines, title: `${m.note} · ${m.section || "top"} · ${lines(m.lines)}`, score: m.score,
-    }))));
-  } else {
-    parts.push(el("div", { class: "verdict bad" }, el("b", {}, "check failed: "), check.reason.message));
+  try {
+    const { facts } = await tool("search", { words: $("ask-words").value });
+    if (instance !== asked) return; // switched meanwhile
+    box.replaceChildren(facts.length
+      ? el("ul", { class: "hits" }, facts.map((f) => el("li", {}, el("button", { onclick: () => point(f) },
+        el("span", {}, f.text), el("small", {}, f.topic, past(f).length ? ` · before: ${past(f).join(" · ")}` : "")))))
+      : el("p", { class: "muted" }, "No fact holds any of these words."));
+  } catch (e) {
+    box.replaceChildren(el("div", { class: "verdict bad" }, e.message));
   }
-  if (topics.status === "fulfilled") {
-    parts.push(el("h3", {}, "topics: the closest passages"));
-    parts.push(hitList(topics.value.topics.map((t) => {
-      const [, note, a, b] = /^(.*):(\d+)-(\d+)$/.exec(t.id) || [];
-      return { note, lines: [Number(a), Number(b)], title: `${t.id} · ${t.section || "top"}`, gist: t.gist, score: t.score };
-    })));
-  } else {
-    parts.push(el("div", { class: "verdict warn" }, el("b", {}, "topics: "), topics.reason.message));
-  }
-  box.replaceChildren(...parts);
 });
 
-/** Hits that, clicked, open their note and point at their blocks. */
-function hitList(hits) {
-  return el("ul", { class: "hits" }, hits.map((h) => el("li", {}, el("button", { onclick: () => point(h) },
-    el("span", {}, h.title),
-    h.gist ? el("small", {}, h.gist) : null,
-    h.score === undefined ? null : el("span", { class: "score" }, `similarity ${h.score.toFixed(3)}`)))));
-}
-
-function point(hit) {
-  if (!view || !hit.note) return;
-  focused = new Set();
-  const note = view.notes.find((n) => n.path === hit.note);
-  if (!note) return;
-  for (const l of note.blocks) {
-    if (l.lines[0] >= hit.lines[0] && l.lines[1] <= hit.lines[1]) focused.add(`${note.path}:${l.lines[0]}`);
-  }
-  open.add(note.path);
+/** Open the topic of a result and point at the fact. */
+function point(fact) {
+  focused = fact.text;
+  open.add(pageOf(fact.topic));
   $("filter").value = "";
   render();
-  const target = document.querySelector(".block.focus") || document.querySelector(`.note[data-path="${CSS.escape(note.path)}"]`);
+  const target = document.querySelector(".fact.focus");
   if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+/** Show another knowledge base. */
+async function switchTo(name) {
+  if (busy || name === instance) return;
+  instance = name;
+  view = null;
+  viewText = "";
+  open.clear();
+  focused = editing = null;
+  for (const id of ["topics", "stats", "kinds", "answer", "add-result"]) $(id).replaceChildren();
+  render();
+  await tick();
 }
 
 // ── controls and the poll ──────────────────────────────────────────────────
 
-$("sync").addEventListener("click", () => syncNow(false));
 $("instance").addEventListener("change", (event) => switchTo(event.target.value));
-$("filter").addEventListener("input", () => render());
-$("add-note").addEventListener("input", () => drawLists());
-$("expand").addEventListener("click", () => { for (const n of (view ? view.notes : [])) open.add(n.path); render(); });
-$("collapse").addEventListener("click", () => { open.clear(); focused = new Set(); render(); });
+$("filter").addEventListener("input", render);
+$("expand").addEventListener("click", () => { for (const f of (view ? view.facts : [])) open.add(pageOf(f.topic)); render(); });
+$("collapse").addEventListener("click", () => { open.clear(); focused = null; render(); });
 
-const auto = $("auto");
-auto.checked = store("chaos-kb-autosync") !== "off";
-auto.addEventListener("change", () => {
-  store("chaos-kb-autosync", auto.checked ? "on" : "off");
-  autoFailedAt = null;
-  tick();
-});
-
-/** Read the overview again; sync on its own when allowed and needed. */
+/** Read the facts again: agents may have changed them. Never while someone is editing one. */
 async function tick() {
-  if (busy || document.hidden) return;
+  if (busy || editing || document.hidden) return;
   try {
     await refresh();
   } catch (e) {
-    offline = e.message;
-    render();
-    return;
+    if (problem !== e.message) { problem = e.message; render(); }
   }
-  if (auto.checked && needsSync(view) && autoFailedAt !== notesKey(view)) await syncNow(true);
 }
 
 tick();

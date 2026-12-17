@@ -1,11 +1,10 @@
-//! Text fingerprints for exact "is this already known?" checks. Two block
-//! texts get the same fingerprint when they say the same thing: case,
+//! Words: text fingerprints for exact "is this already known?" checks, and the
+//! terms a search looks for. Two facts get the same fingerprint when they say the same thing: case,
 //! spacing, sentence punctuation, quotes, brackets, leftover emphasis marks
 //! and Unicode compatibility forms are ignored. Every other symbol counts, so
 //! `A+` and `A-`, or `≤ 140` and `≥ 140`, stay different facts, and so does a
 //! colon between digits: `1:5` is a ratio, `1.5` a number.
 
-use super::hash::{self, Digest};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
@@ -13,8 +12,7 @@ use unicode_normalization::char::is_combining_mark;
 /// full-width forms and `…` into these).
 const IGNORED: &str = ".,;:!?\"'()[]{}*_`~|“”„‘’‚«»‹›—";
 
-/// Canonical form of plain text (Markdown syntax already removed by the vault
-/// reader): Unicode NFKC, lowercase, then words of letters, digits and their
+/// Canonical form of a text: Unicode NFKC, lowercase, then words of letters, digits and their
 /// combining marks, and every other non-ignored symbol as a word of its own,
 /// joined by single spaces. A colon between two digits is kept as a word.
 /// `"Driving licence: B+ (2015)."` → `"driving licence b + 2015"`.
@@ -47,10 +45,15 @@ pub fn normalize(text: &str) -> String {
     out
 }
 
-/// Leaf hash of the normalized text; `None` when the text holds no letter or
-/// digit (see [`is_blank`]), which is never stored and never matches.
-pub fn fingerprint(text: &str) -> Option<Digest> {
-    (!is_blank(text)).then(|| hash::bytes(normalize(text).as_bytes()))
+/// BLAKE3 of the normalized text, as 64 lowercase hex characters; `None` when
+/// the text holds no letter or digit (see [`is_blank`]), which is never stored
+/// and never matches.
+pub fn fingerprint(text: &str) -> Option<String> {
+    (!is_blank(text)).then(|| {
+        blake3::hash(normalize(text).as_bytes())
+            .to_hex()
+            .to_string()
+    })
 }
 
 /// True when `text` holds no letter or digit: nothing worth storing or
@@ -59,32 +62,28 @@ pub fn is_blank(text: &str) -> bool {
     !text.nfkc().any(char::is_alphanumeric)
 }
 
-/// The first words of a passage on one line, at most `max_chars` characters:
-/// whitespace runs become one space, and a longer text is cut at the last
-/// word boundary that fits, ending in `…`.
-pub fn gist(text: &str, max_chars: usize) -> String {
-    let words: Vec<&str> = text.split_whitespace().collect();
-    let whole = words.join(" ");
-    if whole.chars().count() <= max_chars {
-        return whole;
-    }
-    let budget = max_chars.saturating_sub(1);
-    let mut out = String::new();
-    for word in &words {
-        let joined = out.chars().count() + usize::from(!out.is_empty()) + word.chars().count();
-        if joined > budget {
-            break;
+/// The words of `text`, lowercase, each once, in order: runs of letters and
+/// digits, with a `*` kept at the end of a word (a search reads it as "any
+/// ending"). Everything else is left out, so no input is search syntax.
+pub fn terms(text: &str) -> Vec<String> {
+    let lower = text.nfkc().collect::<String>().to_lowercase();
+    let mut out: Vec<String> = Vec::new();
+    let mut word = String::new();
+    for c in lower.chars().chain([' ']) {
+        if c.is_alphanumeric() || (!word.is_empty() && is_combining_mark(c)) {
+            word.push(c);
+            continue;
         }
-        if !out.is_empty() {
-            out.push(' ');
+        if word.is_empty() {
+            continue;
         }
-        out.push_str(word);
-    }
-    if out.is_empty() {
-        out = words[0].chars().take(budget).collect();
-    }
-    if max_chars > 0 {
-        out.push('…');
+        if c == '*' {
+            word.push(c);
+        }
+        let done = std::mem::take(&mut word);
+        if !out.contains(&done) {
+            out.push(done);
+        }
     }
     out
 }
@@ -206,9 +205,10 @@ mod tests {
     }
 
     #[test]
-    fn fingerprint_is_the_leaf_of_the_normalized_text() {
-        assert_eq!(fingerprint("Hi, there!"), Some(hash::bytes(b"hi there")));
-        assert_eq!(fingerprint("A+"), Some(hash::bytes(b"a +")));
+    fn a_fingerprint_is_64_hex_characters() {
+        let print = fingerprint("Hi, there!").unwrap();
+        assert_eq!(print, blake3::hash(b"hi there").to_hex().to_string());
+        assert_eq!(print.len(), 64);
     }
 
     #[test]
@@ -234,24 +234,15 @@ mod tests {
     }
 
     #[test]
-    fn a_gist_is_one_line_of_the_first_words() {
+    fn terms_are_the_words_once_each_without_any_search_syntax() {
         assert_eq!(
-            gist("I care more\n\nabout  comfort.", 80),
-            "I care more about comfort."
+            terms("Nuts, nut* ALLERGY (allergy) \"tree nuts\"~2 AND -almond^3 a:b"),
+            [
+                "nuts", "nut*", "allergy", "tree", "2", "and", "almond", "3", "a", "b"
+            ]
         );
-        let long = "I care more about comfort than speed. A quiet cabin matters more to me.";
-        let g = gist(long, 40);
-        assert_eq!(g, "I care more about comfort than speed. A…");
-        assert!(g.chars().count() <= 40);
-        assert_eq!(
-            gist("Сплю с 23:30 до 7:00, после кофе плохо.", 20),
-            "Сплю с 23:30 до…"
-        );
-        assert_eq!(
-            gist("Supercalifragilistic", 8),
-            "Superca…",
-            "one long word is cut hard"
-        );
-        assert_eq!(gist("  ", 10), "");
+        assert_eq!(terms("C++ * ** ( \" AND"), ["c", "and"]);
+        assert_eq!(terms("сон, СПАТЬ ёлк*"), ["сон", "спать", "ёлк*"]);
+        assert!(terms(" — ?! ").is_empty());
     }
 }

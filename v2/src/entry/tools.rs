@@ -1,16 +1,15 @@
 //! The MCP tool roster, derived from the clap definition in `entry::cli`:
 //! one tool per [`Tool`] subcommand, named `kb_<subcommand>`, described by its
 //! doc comment, with a JSON Schema built from its arguments. Calls are turned
-//! back into argv and parsed by the same clap definition, so defaults and
-//! validation live in exactly one place. Every tool but `instances` also
-//! takes `instance`, defined once as the `--instance` setting.
+//! back into argv and parsed by the same clap definition, so validation lives
+//! in exactly one place. Every tool but `instances` also takes `instance`,
+//! defined once as the `--instance` setting.
 
-use super::cli::{Cli, INSTANCE, Tool, api_key_note};
+use super::cli::{Cli, INSTANCE, Tool};
 use anyhow::{Context, Result, anyhow, bail};
 use clap::builder::StyledStr;
 use clap::{Arg, ArgAction, CommandFactory, Parser};
 use serde_json::{Map, Value, json};
-use std::any::TypeId;
 
 /// Prefix of every MCP tool name.
 pub const PREFIX: &str = "kb_";
@@ -33,7 +32,7 @@ pub fn tools() -> Vec<Value> {
     Call::command().get_subcommands().map(tool).collect()
 }
 
-/// Parse an MCP call (`kb_check`, `{"query": "…"}`) into a [`Tool`] through
+/// Parse an MCP call (`kb_check`, `{"text": "…"}`) into a [`Tool`] through
 /// clap, exactly as the CLI would, and the `instance` it names, if any.
 /// `None` when no tool has that name; invalid arguments fail with clap's
 /// message.
@@ -101,8 +100,7 @@ pub fn markdown() -> String {
 }
 
 /// The command line the CLI would get for these arguments: options as
-/// `--long=value`, flags as `--long` when true, a list as one value per
-/// item, positionals after `--` in definition order and a list's items in
+/// `--long=value`, a list as one value per item, positionals after `--` in definition order and a list's items in
 /// their own order (so values starting with `-` stay values).
 fn argv(bin: &str, sub: &clap::Command, given: &Map<String, Value>) -> Result<Vec<String>> {
     let mut argv = vec![bin.to_string(), sub.get_name().to_string()];
@@ -115,12 +113,6 @@ fn argv(bin: &str, sub: &clap::Command, given: &Map<String, Value>) -> Result<Ve
             .ok_or_else(|| unknown_key(sub, key))?;
         match (Kind::of(arg), value) {
             (_, Value::Null) => {}
-            (Kind::Boolean, Value::Bool(set)) => {
-                if *set {
-                    argv.push(format!("--{}", long(arg)?));
-                }
-            }
-            (Kind::Boolean, _) => bail!("`{key}` must be true or false"),
             (Kind::List, Value::Array(items)) => {
                 for item in items {
                     let text = item
@@ -129,11 +121,8 @@ fn argv(bin: &str, sub: &clap::Command, given: &Map<String, Value>) -> Result<Ve
                     push(arg, position, text.to_string(), &mut argv, &mut positionals)?;
                 }
             }
-            (_, Value::String(_) | Value::Number(_)) => {
-                let text = value
-                    .as_str()
-                    .map_or_else(|| value.to_string(), str::to_string);
-                push(arg, position, text, &mut argv, &mut positionals)?;
+            (_, Value::String(text)) => {
+                push(arg, position, text.clone(), &mut argv, &mut positionals)?;
             }
             (kind, _) => bail!("`{key}` must be a {}", kind.name()),
         }
@@ -163,16 +152,10 @@ fn push(
     Ok(())
 }
 
-/// The JSON type of a tool argument, read from its clap action and value
-/// parser. Only the types the tools use; anything else is passed as text.
+/// The JSON type of a tool argument, read from its clap action. Only the two
+/// types the tools use.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Kind {
-    /// A `bool` flag.
-    Boolean,
-    /// A `usize`: a non-negative integer.
-    Count,
-    /// An `f32`.
-    Number,
     String,
     /// A `Vec<String>`: an array of strings.
     List,
@@ -180,16 +163,8 @@ enum Kind {
 
 impl Kind {
     fn of(arg: &Arg) -> Kind {
-        // clap reports the parsed value's type; `AnyValueId` compares with `TypeId`.
-        let parsed = arg.get_value_parser().type_id();
-        if matches!(arg.get_action(), ArgAction::SetTrue) {
-            Kind::Boolean
-        } else if matches!(arg.get_action(), ArgAction::Append) {
+        if matches!(arg.get_action(), ArgAction::Append) {
             Kind::List
-        } else if parsed == TypeId::of::<usize>() {
-            Kind::Count
-        } else if parsed == TypeId::of::<f32>() {
-            Kind::Number
         } else {
             Kind::String
         }
@@ -197,27 +172,9 @@ impl Kind {
 
     fn name(self) -> &'static str {
         match self {
-            Kind::Boolean => "boolean",
-            Kind::Count => "integer",
-            Kind::Number => "number",
             Kind::String => "string",
             Kind::List => "array",
         }
-    }
-
-    /// The argument's default as JSON of this type. A flag's implied `false`
-    /// is only filled in when clap builds the command, so it is stated here.
-    fn default(self, arg: &Arg) -> Option<Value> {
-        if self == Kind::Boolean {
-            return Some(Value::Bool(false));
-        }
-        let raw = arg.get_default_values().first()?.to_string_lossy();
-        let typed = match self {
-            Kind::Count => raw.parse::<u64>().ok().map(Value::from),
-            Kind::Number => raw.parse::<f64>().ok().map(Value::from),
-            Kind::Boolean | Kind::String | Kind::List => None,
-        };
-        Some(typed.unwrap_or_else(|| Value::from(raw.as_ref())))
     }
 }
 
@@ -228,7 +185,6 @@ struct Param {
     aliases: Vec<String>,
     kind: Kind,
     required: bool,
-    default: Option<Value>,
     description: String,
 }
 
@@ -243,7 +199,6 @@ fn params(sub: &clap::Command) -> Vec<Param> {
 }
 
 fn param(arg: &Arg) -> Param {
-    let kind = Kind::of(arg);
     Param {
         id: arg.get_id().to_string(),
         aliases: arg
@@ -252,9 +207,8 @@ fn param(arg: &Arg) -> Param {
             .into_iter()
             .map(str::to_string)
             .collect(),
-        kind,
+        kind: Kind::of(arg),
         required: arg.is_required_set(),
-        default: kind.default(arg),
         description: help(arg.get_long_help(), arg.get_help()),
     }
 }
@@ -298,17 +252,11 @@ fn tool(sub: &clap::Command) -> Value {
     let mut properties = Map::new();
     for p in &params {
         let mut property = json!({"type": p.kind.name(), "description": p.description});
-        if p.kind == Kind::Count {
-            property["minimum"] = json!(0);
-        }
         if p.kind == Kind::List {
             property["items"] = json!({"type": "string"});
             if p.required {
                 property["minItems"] = json!(1);
             }
-        }
-        if let Some(default) = &p.default {
-            property["default"] = default.clone();
         }
         properties.insert(p.id.clone(), property);
     }
@@ -343,22 +291,16 @@ fn section(bin: &str, sub: &clap::Command) -> String {
         return out;
     }
     params.sort_by(|a, b| (!a.required, &a.id).cmp(&(!b.required, &b.id)));
-    out.push_str("\n| arg | type | default | description |\n|---|---|---|---|\n");
+    out.push_str("\n| arg | type | description |\n|---|---|---|\n");
     for p in params {
         let mark = if p.required { " (required)" } else { "" };
         let also: String = p.aliases.iter().map(|a| format!(", or `{a}`")).collect();
         let kind = match p.kind {
-            Kind::Count => "integer ≥ 0",
             Kind::List => "list of strings",
             kind => kind.name(),
         };
-        let default = match &p.default {
-            Some(Value::String(s)) => format!("`{s}`"),
-            Some(v) => format!("`{v}`"),
-            None => String::new(),
-        };
         out.push_str(&format!(
-            "| `{}`{mark}{also} | {kind} | {default} | {} |\n",
+            "| `{}`{mark}{also} | {kind} | {} |\n",
             p.id,
             cell(&p.description)
         ));
@@ -392,7 +334,6 @@ fn settings() -> String {
             default.join(", ")
         ));
     }
-    out.push_str(&format!("\n{}\n", api_key_note()));
     out
 }
 
@@ -417,51 +358,57 @@ fn cell(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::remember::INBOX;
-    use crate::application::topics::DEFAULT_TOPICS;
-    use crate::domain::presence::DEFAULT_MIN_SCORE;
-    use crate::entry::cli::{Cli, INSTANCE};
-    use clap::CommandFactory;
-    use serde_json::json;
 
     fn tool(name: &str) -> Value {
         tools().into_iter().find(|t| t["name"] == name).expect(name)
     }
 
     fn call(name: &str, arguments: Value) -> Result<Tool> {
-        command(name, &arguments)
-            .expect("a tool")
-            .map(|(tool, _)| tool)
-    }
-
-    /// The `--instance` setting, whose id and help every tool but
-    /// `kb_instances` also takes.
-    fn setting() -> Arg {
-        let cli = Cli::command();
-        let found = cli.get_arguments().find(|a| a.get_id() == INSTANCE);
-        found.expect("the --instance setting").clone()
+        let parsed = command(name, &arguments).expect("a tool");
+        parsed.map(|(tool, _)| tool)
     }
 
     fn rejection(name: &str, arguments: Value) -> String {
         format!("{:#}", call(name, arguments).unwrap_err())
     }
 
+    fn check(text: &str) -> Tool {
+        Tool::Check { text: text.into() }
+    }
+
+    fn read(topics: &[&str]) -> Tool {
+        Tool::Read {
+            topics: topics.iter().map(|t| t.to_string()).collect(),
+        }
+    }
+
     #[test]
-    fn one_tool_per_subcommand_except_mcp_and_dashboard() {
+    fn one_tool_per_subcommand_except_the_commands_for_people() {
         let names: Vec<Value> = tools().into_iter().map(|t| t["name"].clone()).collect();
         assert_eq!(
             names,
             [
-                "kb_sync",
+                "kb_search",
                 "kb_remember",
                 "kb_forget",
                 "kb_check",
-                "kb_search",
+                "kb_things",
+                "kb_rename",
                 "kb_topics",
                 "kb_read",
                 "kb_instances"
             ]
         );
+        for name in [
+            "kb_mcp",
+            "kb_dashboard",
+            "kb_import",
+            "kb_nope",
+            "check",
+            "",
+        ] {
+            assert!(command(name, &json!({})).is_none(), "{name}");
+        }
     }
 
     #[test]
@@ -481,63 +428,29 @@ mod tests {
                 assert!(help.contains(description), "{name}.{arg}");
             }
         }
-        let check = tool("kb_check");
-        let check = check["description"].as_str().unwrap();
-        assert!(check.starts_with("Is this already in the knowledge base?"));
     }
 
     #[test]
-    fn schemas_have_typed_defaults() {
+    fn schemas_have_types_and_required_arguments() {
         let schema = |name| tool(name)["inputSchema"].clone();
-        let sync = schema("kb_sync");
-        assert_eq!(sync["additionalProperties"], false);
-        assert!(sync.get("required").is_none(), "{sync}");
-        let dry_run = &sync["properties"]["dry_run"];
-        assert_eq!(dry_run["type"], "boolean");
-        assert_eq!(dry_run["default"], false);
-
         let remember = schema("kb_remember");
-        assert_eq!(remember["required"], json!(["text"]));
-        assert_eq!(remember["properties"]["note"]["default"], INBOX);
-        assert!(remember["properties"]["heading"].get("default").is_none());
-
-        let forget = schema("kb_forget");
-        assert_eq!(forget["required"], json!(["text"]));
-        assert_eq!(forget["properties"]["note"]["type"], "string");
-        assert!(forget["properties"]["note"].get("default").is_none());
-
-        let check = schema("kb_check");
-        assert_eq!(check["required"], json!(["query"]));
-        assert_eq!(check["properties"]["query"]["type"], "string");
-        let min_score = &check["properties"]["min_score"];
-        assert_eq!(min_score["type"], "number");
-        let default = min_score["default"].as_f64().map(|d| d as f32);
-        assert_eq!(default, Some(DEFAULT_MIN_SCORE));
-
-        let search = schema("kb_search");
-        let limit = &search["properties"]["limit"];
-        assert_eq!(limit["type"], "integer");
-        assert_eq!(limit["minimum"], 0);
-        assert_eq!(limit["default"], 5);
-        assert_eq!(search["properties"]["min_score"]["default"], json!(0.0));
-        assert!(search["properties"]["min_score"].get("minimum").is_none());
-
-        let topics = schema("kb_topics");
-        assert_eq!(topics["required"], json!(["task"]));
-        assert_eq!(topics["properties"]["limit"]["default"], DEFAULT_TOPICS);
+        assert_eq!(remember["additionalProperties"], false);
+        assert_eq!(remember["required"], json!(["text", "words", "about"]));
+        assert_eq!(remember["properties"]["links"]["type"], "array");
+        assert_eq!(remember["properties"]["replaces"]["type"], "string");
 
         let read = schema("kb_read");
-        assert_eq!(read["required"], json!(["ids"]));
-        let ids = &read["properties"]["ids"];
-        assert_eq!(ids["type"], "array");
-        assert_eq!(ids["items"], json!({"type": "string"}));
-        assert_eq!(ids["minItems"], 1);
+        assert_eq!(read["required"], json!(["topics"]));
+        let topics = &read["properties"]["topics"];
+        assert_eq!(topics["type"], "array");
+        assert_eq!(topics["items"], json!({"type": "string"}));
+        assert_eq!(topics["minItems"], 1);
+        assert!(schema("kb_topics").get("required").is_none());
     }
 
     #[test]
     fn every_tool_but_instances_takes_the_instance_setting() {
-        let setting = setting();
-        let description = setting.get_help().unwrap().to_string();
+        let description = instance_setting().get_help().unwrap().to_string();
         for t in tools() {
             let properties = &t["inputSchema"]["properties"];
             if t["name"] == "kb_instances" {
@@ -557,225 +470,91 @@ mod tests {
     #[test]
     fn the_instance_is_taken_out_before_clap_parses_the_tool() {
         let parsed = |arguments: Value| command("kb_check", &arguments).unwrap();
-        let check = Tool::Check {
-            query: "tea".into(),
-            min_score: DEFAULT_MIN_SCORE,
-        };
         assert_eq!(
-            parsed(json!({"query": "tea", "instance": "molecule"})).unwrap(),
-            (check.clone(), Some("molecule".to_string()))
+            parsed(json!({"text": "tea", "instance": "--limit"})).unwrap(),
+            (check("tea"), Some("--limit".to_string()))
         );
-        assert_eq!(
-            parsed(json!({"query": "tea"})).unwrap(),
-            (check.clone(), None)
-        );
-        assert_eq!(
-            parsed(json!({"query": "tea", "instance": null})).unwrap(),
-            (check, None)
-        );
-        let e = rejection("kb_check", json!({"query": "tea", "instance": 3}));
+        for arguments in [
+            json!({"text": "tea"}),
+            json!({"text": "tea", "instance": null}),
+        ] {
+            assert_eq!(parsed(arguments).unwrap(), (check("tea"), None));
+        }
+        let e = rejection("kb_check", json!({"text": "tea", "instance": 3}));
         assert!(e.contains("`instance` must be a string"), "{e}");
-        // A value that looks like a flag is still only a name.
-        let sync = command("kb_sync", &json!({"instance": "--dry-run"})).unwrap();
-        let expected = (Tool::Sync { dry_run: false }, Some("--dry-run".to_string()));
-        assert_eq!(sync.unwrap(), expected);
-    }
-
-    #[test]
-    fn instances_takes_no_argument_not_even_instance() {
-        assert_eq!(
-            command("kb_instances", &json!({})).unwrap().unwrap(),
-            (Tool::Instances, None)
-        );
         let e = rejection("kb_instances", json!({"instance": "molecule"}));
         assert_eq!(e, "kb_instances has no argument `instance`; it takes none");
-    }
-
-    #[test]
-    fn a_list_keeps_the_order_given() {
-        let ids = ["Food.md:3-6", "Car.md:1-2", "-dash.md:1-1"];
-        assert_eq!(
-            call("kb_read", json!({"ids": ids})).unwrap(),
-            Tool::Read {
-                ids: ids.iter().map(|id| id.to_string()).collect()
-            }
-        );
-        assert_eq!(
-            call("kb_topics", json!({"task": "cook dinner", "limit": 3})).unwrap(),
-            Tool::Topics {
-                task: "cook dinner".into(),
-                limit: 3,
-            }
-        );
-    }
-
-    #[test]
-    fn read_takes_ids_under_the_name_topics_gives_them() {
-        // An agent that saw only the topics rows (`"id": "Taste.md:3-5"`), not
-        // kb_read's schema, passes `id`: it reads what `ids` reads.
-        let read = |ids: &[&str]| Tool::Read {
-            ids: ids.iter().map(|id| id.to_string()).collect(),
-        };
-        assert_eq!(
-            call("kb_read", json!({"id": "Taste.md:3-5"})).unwrap(),
-            read(&["Taste.md:3-5"])
-        );
-        assert_eq!(
-            call("kb_read", json!({"id": ["Food.md:3-6", "Car.md:1-2"]})).unwrap(),
-            read(&["Food.md:3-6", "Car.md:1-2"])
-        );
-        assert_eq!(
-            call("kb_read", json!({"ids": "Taste.md:3-5"})).unwrap(),
-            read(&["Taste.md:3-5"])
-        );
-        // The schema still names `ids` and `instance` only, never the alias.
-        let properties = tool("kb_read")["inputSchema"]["properties"].clone();
-        let names: Vec<&String> = properties.as_object().unwrap().keys().collect();
-        assert_eq!(names, ["ids", INSTANCE]);
-    }
-
-    #[test]
-    fn a_list_holds_strings_only_and_at_least_one() {
-        let e = rejection("kb_read", json!({"ids": ["Food.md:3-6", 7]}));
-        assert!(e.contains("`ids`") && e.contains("strings"), "{e}");
-        let e = rejection("kb_read", json!({"ids": []}));
-        assert!(e.contains("required"), "{e}");
-        let e = rejection("kb_check", json!({"query": ["tea"]}));
-        assert!(e.contains("`query` must be a string"), "{e}");
+        assert_eq!(call("kb_instances", json!({})).unwrap(), Tool::Instances);
     }
 
     #[test]
     fn calls_parse_like_the_cli() {
-        let sync = |dry_run| Tool::Sync { dry_run };
-        assert_eq!(call("kb_sync", json!({})).unwrap(), sync(false));
+        let search = Tool::Search {
+            words: "tea drink".into(),
+        };
+        let words = json!({"words": "tea drink"});
+        assert_eq!(call("kb_search", words).unwrap(), search);
+        // Values that look like flags stay values, and null means absent.
+        let arguments = json!({"text": "-v is verbose", "words": "--loud", "topic": "-x",
+                               "about": ["-v", "Service: ls"], "replaces": null});
         assert_eq!(
-            call("kb_sync", json!({"dry_run": true})).unwrap(),
-            sync(true)
-        );
-        assert_eq!(
-            call("kb_sync", json!({"dry_run": false})).unwrap(),
-            sync(false)
-        );
-        assert_eq!(
-            call(
-                "kb_remember",
-                json!({"text": "Tea at 5", "heading": "Habits"})
-            )
-            .unwrap(),
-            Tool::Remember {
-                text: "Tea at 5".into(),
-                note: INBOX.into(),
-                heading: Some("Habits".into()),
-            }
-        );
-        assert_eq!(
-            call("kb_forget", json!({"text": "Tea at 5"})).unwrap(),
-            Tool::Forget {
-                text: "Tea at 5".into(),
-                note: None,
-            }
-        );
-        assert_eq!(
-            call("kb_check", json!({"query": "tea"})).unwrap(),
-            Tool::Check {
-                query: "tea".into(),
-                min_score: DEFAULT_MIN_SCORE,
-            }
-        );
-        assert_eq!(
-            call(
-                "kb_search",
-                json!({"query": "tea", "limit": 2, "min_score": 0.25})
-            )
-            .unwrap(),
-            Tool::Search {
-                query: "tea".into(),
-                limit: 2,
-                min_score: 0.25,
-            }
-        );
-    }
-
-    #[test]
-    fn values_starting_with_a_dash_stay_values() {
-        assert_eq!(
-            call("kb_check", json!({"query": "--help", "min_score": -0.5})).unwrap(),
-            Tool::Check {
-                query: "--help".into(),
-                min_score: -0.5,
-            }
-        );
-        let remember = json!({"text": "-v is verbose", "note": "-x", "heading": "--y"});
-        assert_eq!(
-            call("kb_remember", remember).unwrap(),
+            call("kb_remember", arguments).unwrap(),
             Tool::Remember {
                 text: "-v is verbose".into(),
-                note: "-x".into(),
-                heading: Some("--y".into()),
+                words: "--loud".into(),
+                about: vec!["-v".into(), "Service: ls".into()],
+                links: vec![],
+                topic: Some("-x".into()),
+                replaces: None,
             }
         );
+        assert_eq!(
+            call("kb_check", json!({"text": "--help"})).unwrap(),
+            check("--help")
+        );
+        assert_eq!(call("kb_topics", json!({})).unwrap(), Tool::Topics);
     }
 
     #[test]
-    fn strings_are_parsed_by_clap() {
+    fn a_list_keeps_its_order_and_may_be_one_string() {
+        let topics = ["Food", "Car > Oil", "-dash"];
         assert_eq!(
-            call("kb_check", json!({"query": "tea", "min_score": "0.7"})).unwrap(),
-            Tool::Check {
-                query: "tea".into(),
-                min_score: 0.7,
-            }
+            call("kb_read", json!({"topics": topics})).unwrap(),
+            read(&topics)
         );
-        let e = rejection("kb_search", json!({"query": "tea", "limit": "many"}));
-        assert!(e.contains("'many'"), "{e}");
-        let e = rejection("kb_search", json!({"query": "tea", "limit": -1}));
-        assert!(e.contains("'-1'"), "{e}");
-        let e = rejection("kb_check", json!({}));
+        // `topic` is the field name in the topics rows.
+        assert_eq!(
+            call("kb_read", json!({"topic": "Car"})).unwrap(),
+            read(&["Car"])
+        );
+        let e = rejection("kb_read", json!({"topics": ["Food", 7]}));
+        assert!(e.contains("`topics`") && e.contains("strings"), "{e}");
+        // Without names it lists them all.
+        let all = call("kb_things", json!({"names": []})).unwrap();
+        assert_eq!(all, Tool::Things { names: vec![] });
+        let e = rejection("kb_read", json!({"topics": []}));
         assert!(e.contains("required"), "{e}");
     }
 
     #[test]
-    fn null_means_absent() {
-        assert_eq!(
-            call("kb_remember", json!({"text": "tea", "heading": null})).unwrap(),
-            Tool::Remember {
-                text: "tea".into(),
-                note: INBOX.into(),
-                heading: None,
-            }
-        );
-    }
-
-    #[test]
-    fn unknown_keys_are_rejected_by_name() {
-        let e = rejection("kb_check", json!({"query": "tea", "vault": "/notes"}));
+    fn bad_arguments_are_rejected_by_name() {
+        let e = rejection("kb_check", json!({"text": "tea", "vault": "/notes"}));
         assert_eq!(
             e,
-            "kb_check has no argument `vault`; it takes `query`, `min_score`, `instance`"
+            "kb_check has no argument `vault`; it takes `text`, `instance`"
         );
-        let e = rejection("kb_check", json!({"query": "tea", "help": true}));
-        assert!(e.contains("`help`"), "{e}");
-    }
-
-    #[test]
-    fn malformed_arguments_are_rejected() {
-        assert!(rejection("kb_check", json!(["tea"])).contains("object"));
-        assert!(rejection("kb_sync", json!({"dry_run": "yes"})).contains("`dry_run`"));
-        assert!(rejection("kb_check", json!({"query": ["tea"]})).contains("`query`"));
-    }
-
-    #[test]
-    fn mcp_dashboard_and_unknown_tools_are_not_tools() {
-        for name in [
-            "kb_mcp",
-            "kb_dashboard",
-            "kb_help",
-            "kb_nope",
-            "check",
-            "mcp",
-            "",
-        ] {
-            assert!(command(name, &json!({})).is_none(), "{name}");
+        let e = rejection("kb_remember", json!({"text": "Tea at five."}));
+        for missing in ["required", "--words", "--about"] {
+            assert!(e.contains(missing), "{missing}: {e}");
         }
+        // Agents cut the list short and missed facts, so it has a fixed length.
+        let e = rejection("kb_search", json!({"words": "tea", "limit": 5}));
+        assert!(e.contains("no argument `limit`"), "{e}");
+        for text in [json!(["tea"]), json!(5)] {
+            let e = rejection("kb_check", json!({"text": text}));
+            assert!(e.contains("`text` must be a string"), "{e}");
+        }
+        assert!(rejection("kb_check", json!(["tea"])).contains("object"));
     }
 
     #[test]
@@ -792,36 +571,11 @@ mod tests {
             assert!(md.contains(&heading), "{heading}\n{md}");
             assert!(md.contains(t["description"].as_str().unwrap()), "{md}");
         }
-        assert!(md.contains("| `query` (required) |"), "{md}");
+        assert!(md.contains("| `words` (required) |"), "{md}");
         assert!(md.contains("| `--vault` | `CHAOS_KB_VAULT` |"), "{md}");
-        assert!(
-            md.contains("| `--instance` | `CHAOS_KB_INSTANCE` |"),
-            "{md}"
-        );
-        // One `instance` row per tool, kb_instances aside, which has no table.
-        let row = format!(
-            "| `instance` | string |  | {} |",
-            setting().get_help().unwrap()
-        );
-        assert_eq!(md.matches(&row).count(), tools().len() - 1, "{md}");
         let instances = md.split_once("### `kb_instances`").unwrap().1;
         let instances = instances.split_once("### ").unwrap().0;
         assert!(!instances.contains("| arg |"), "{instances}");
-        assert!(md.contains("`http://localhost:11434/v1`"), "{md}");
-        assert!(
-            !md.contains("<vault>"),
-            "angle brackets would render as HTML"
-        );
-    }
-
-    #[test]
-    fn the_api_key_variable_is_documented_but_is_no_flag() {
-        let help = Cli::command().render_long_help().to_string();
-        let md = markdown();
-        for text in [&help, &md] {
-            assert!(text.contains("`CHAOS_KB_EMBED_API_KEY`"), "{text}");
-        }
-        assert!(!help.contains("--embed-api-key") && !help.contains("--api-key"));
     }
 
     #[test]

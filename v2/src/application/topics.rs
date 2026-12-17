@@ -1,118 +1,79 @@
-//! `topics`: what the knowledge base holds that is near a task, as a short
-//! ranked list (id, section, first words) without the passages' text. A
-//! searcher reads it, keeps the ids that matter and fetches them with `read`.
+//! `topics`: the table of contents.
 
-use super::{Kb, nonblank};
-use crate::domain::text;
+use super::Kb;
+use crate::domain::topic::Topic;
 use anyhow::Result;
 use serde::Serialize;
 
-/// Topics listed when the caller names no limit.
-pub const DEFAULT_TOPICS: usize = 8;
-
-/// Longest gist, in characters: about one line.
-pub const GIST_CHARS: usize = 100;
-
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TopicsReport {
-    pub topics: Vec<Topic>,
+    /// Facts in all.
+    pub facts: usize,
+    /// Every topic that holds facts, sorted.
+    pub topics: Vec<TopicRow>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Topic {
-    /// Passage id for `read`: `note:first-last`.
-    pub id: String,
-    pub section: String,
-    pub score: f32,
-    /// The passage's first words, on one line.
-    pub gist: String,
+pub struct TopicRow {
+    pub topic: Topic,
+    pub facts: usize,
+    /// Facts stored without search words (imported ones): remember them again
+    /// with words, and they are found more often.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub without_words: usize,
+    /// Facts that do not say what they are about.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub without_things: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 impl Kb<'_> {
-    /// Up to `limit` passages nearest to `task`, best first, each id once.
-    pub fn topics(&self, task: &str, limit: usize) -> Result<TopicsReport> {
-        let task = nonblank(task, "task")?;
-        self.ready()?;
-        let mut topics: Vec<Topic> = Vec::new();
-        for hit in self.similar(task, limit)? {
-            let id = hit.chunk.at.id();
-            if topics.iter().any(|t| t.id == id) {
-                continue; // another piece of a cut block
-            }
-            topics.push(Topic {
-                id,
-                section: hit.chunk.at.section,
-                score: hit.score,
-                gist: text::gist(&hit.chunk.text, GIST_CHARS),
-            });
-        }
-        Ok(TopicsReport { topics })
+    pub fn topics(&self) -> Result<TopicsReport> {
+        let facts = self.facts.all()?;
+        let groups = facts.chunk_by(|a, b| a.topic == b.topic);
+        let topics = groups.map(|group| TopicRow {
+            topic: group[0].topic.clone(),
+            facts: group.len(),
+            without_words: group.iter().filter(|f| f.words.is_empty()).count(),
+            without_things: group.iter().filter(|f| f.about.is_empty()).count(),
+        });
+        Ok(TopicsReport {
+            topics: topics.collect(),
+            facts: facts.len(),
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::testing::{World, note, sample_notes};
-    use super::*;
-    use crate::domain::chunk::MAX_CHUNK_CHARS;
+    use super::super::remember::New;
+    use super::super::testing::Memory;
+    use serde_json::json;
 
     #[test]
-    fn topics_come_best_first_as_id_section_and_gist() {
-        let world = World::synced();
-        let report = world.kb().topics("engine oil", DEFAULT_TOPICS).unwrap();
-        assert_eq!(report.topics.len(), 4, "every passage, ranked");
-        let top = &report.topics[0];
-        assert_eq!(top.id, "Car/Maintenance.md:1-1");
-        assert_eq!(top.section, "Oil");
-        assert_eq!(top.gist, "I change the engine oil every 10000 km.");
-        assert!(report.topics.windows(2).all(|w| w[0].score >= w[1].score));
-    }
-
-    #[test]
-    fn a_long_passage_shows_only_its_first_words() {
-        let long = format!("Oil {}", "and more words ".repeat(20));
-        let world = World::new(vec![note("Car.md", &[(&["Oil"], &long)])]);
-        world.kb().sync(false).unwrap();
-        let gist = &world.kb().topics("oil", 1).unwrap().topics[0].gist;
-        assert!(gist.starts_with("Oil and more words"));
-        assert!(gist.ends_with('…'));
-        assert!(gist.chars().count() <= GIST_CHARS);
-    }
-
-    #[test]
-    fn a_block_cut_into_pieces_is_listed_once() {
-        let long = "oil ".repeat(MAX_CHUNK_CHARS / 2);
-        let world = World::new(vec![note("Car.md", &[(&["Oil"], &long)])]);
-        world.kb().sync(false).unwrap();
-        let ids: Vec<String> = world
+    fn every_topic_is_listed_with_its_facts() {
+        let memory = Memory::sample();
+        memory
             .kb()
-            .topics("oil", DEFAULT_TOPICS)
-            .unwrap()
-            .topics
-            .into_iter()
-            .map(|t| t.id)
-            .collect();
-        assert_eq!(ids, ["Car.md:1-1"], "two pieces, one id");
-    }
-
-    #[test]
-    fn the_limit_trims_the_list() {
-        let world = World::synced();
-        assert_eq!(world.kb().topics("engine oil", 2).unwrap().topics.len(), 2);
-        assert!(
-            world
-                .kb()
-                .topics("engine oil", 0)
-                .unwrap()
-                .topics
-                .is_empty()
+            .remember(&New {
+                text: "Fuel: E10.",
+                words: "petrol",
+                about: &["car".into()],
+                ..New::default()
+            })
+            .unwrap();
+        let report = serde_json::to_value(memory.kb().topics().unwrap()).unwrap();
+        assert_eq!(
+            report,
+            json!({"facts": 4, "topics": [
+                {"topic": "Car", "facts": 1, "without_words": 1, "without_things": 1},
+                {"topic": "Car > Oil", "facts": 1},
+                {"topic": "Health", "facts": 1},
+                {"topic": "Inbox", "facts": 1},
+            ]})
         );
-    }
-
-    #[test]
-    fn needs_a_synced_index_and_a_task() {
-        let fresh = World::new(sample_notes());
-        assert!(fresh.kb().topics("oil", 8).is_err());
-        assert!(World::synced().kb().topics(" ", 8).is_err());
     }
 }

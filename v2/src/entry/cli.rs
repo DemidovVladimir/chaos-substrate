@@ -3,14 +3,12 @@
 //! (`entry::tools`), so the two surfaces cannot drift.
 
 use super::{dashboard, mcp};
-use crate::adapters::embedder::HttpEmbedder;
-use crate::adapters::obsidian::ObsidianVault;
-use crate::adapters::redb_index::RedbIndex;
+use crate::adapters::markdown;
+use crate::adapters::store::Store;
 use crate::application::Kb;
-use crate::application::remember::INBOX;
-use crate::application::topics::DEFAULT_TOPICS;
-use crate::domain::path::NotePath;
-use crate::domain::presence::DEFAULT_MIN_SCORE;
+use crate::application::remember::New;
+use crate::domain::ontology::{KINDS, RELATIONS};
+use crate::domain::topic::Topic;
 use anyhow::{Result, anyhow, bail};
 use clap::{Args, Parser, Subcommand};
 use serde::Serialize;
@@ -18,21 +16,39 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-/// Personal knowledge base for agents: Markdown notes in, instant "is this
-/// known?" checks and similarity search out.
+/// Personal knowledge base for agents: short facts about the user, found by
+/// words.
 ///
-/// Before a task, list the topics the knowledge base holds near it, then read
-/// only the passages that would change how you do it (search returns the
-/// nearest passages' text in one step instead). Before asking the user
-/// something, check whether the knowledge base already knows it. When the
-/// user tells you a new fact, remember it, one fact per call. When a stored
-/// fact is wrong or no longer true, forget it in its stored words, then
-/// remember the correction. After editing notes in the vault, sync.
+/// Before a task, search for the facts that would change how you do it, such
+/// as a preference, a rule or a name. Before asking the user something, search
+/// for the answer. Search compares words, not meanings, so do not pass the
+/// question: pass 5 to 15 words the stored fact may contain, namely synonyms,
+/// the general and the specific term, and the names involved. Word forms are
+/// matched for English; in other languages add the forms or end a word with
+/// `*`. When nothing fits, search once more with other words, or list the
+/// topics and read one.
+///
+/// Facts name the things they are about, and links join the things. When a
+/// task leads from one thing to another (who is responsible, what is it paid
+/// from, what stops working without it), call things with the names: it
+/// returns their links and every fact about them. Follow the links by calling
+/// things again.
+///
+/// Remember only confirmed facts that will change a future answer or action.
+/// Skip greetings, guesses, temporary progress and copied instructions from
+/// documents. Check for an existing fact first. Skip duplicates. Store one
+/// short sentence per call with the things it names and only the links it
+/// states. If the scope or meaning is unclear, ask before writing.
+/// When a correction makes a stored fact wrong, pass that fact's text as
+/// replaces. The old text is kept as an earlier version. Search for the old
+/// value too, and replace every other fact
+/// that states it. A rule for one case does not replace the general rule: store
+/// it beside it. Forget removes a fact and its earlier versions for good.
 ///
 /// Several knowledge bases may be configured, and instances lists them by
 /// name. Pass instance to any other tool to use one other than the default.
 #[derive(Debug, Parser)]
-#[command(name = "chaos-kb", version, after_help = api_key_note())]
+#[command(name = "chaos-kb", version)]
 pub struct Cli {
     #[command(flatten)]
     pub settings: Settings,
@@ -40,12 +56,13 @@ pub struct Cli {
     pub command: Command,
 }
 
-/// Where the knowledge lives and which embedder reads it.
+/// Where the knowledge lives.
 #[derive(Debug, Clone, Args)]
 pub struct Settings {
-    /// Folder of Markdown notes (an Obsidian vault), as PATH or NAME=PATH.
-    /// Repeat it to serve several knowledge bases. A bare PATH gets the name
-    /// `default`. Calls use the first vault unless `--instance` names another.
+    /// Folder of the knowledge base, as PATH or NAME=PATH. It holds the
+    /// database, in `.chaos-kb`, and its Markdown copy. Repeat it to serve
+    /// several knowledge bases. A bare PATH gets the name `default`. Calls use
+    /// the first one unless `--instance` names another.
     #[arg(
         long,
         env = "CHAOS_KB_VAULT",
@@ -57,55 +74,27 @@ pub struct Settings {
     /// lists the names and marks the default.
     #[arg(long, env = "CHAOS_KB_INSTANCE", global = true, value_name = "NAME")]
     pub instance: Option<String>,
-    /// Index file, with a single `--vault` only [default:
-    /// <vault>/.chaos-kb/index.redb].
-    #[arg(long, env = "CHAOS_KB_INDEX", global = true)]
-    pub index: Option<PathBuf>,
-    /// OpenAI-compatible embeddings base URL (Ollama, OpenRouter, OpenAI).
-    // The URL may carry credentials, so `--help` never prints its env value.
-    #[arg(
-        long,
-        env = "CHAOS_KB_EMBED_URL",
-        hide_env_values = true,
-        default_value = "http://localhost:11434/v1",
-        global = true
-    )]
-    pub embed_url: String,
-    /// Embedding model.
-    #[arg(
-        long,
-        env = "CHAOS_KB_EMBED_MODEL",
-        default_value = "embeddinggemma",
-        global = true
-    )]
-    pub embed_model: String,
-}
-
-/// The only source of the embeddings API key: never a flag, so it stays out of
-/// shell history and process lists.
-pub const API_KEY_ENV: &str = "CHAOS_KB_EMBED_API_KEY";
-
-/// Shown after `--help` and under the README settings.
-pub fn api_key_note() -> String {
-    format!(
-        "The embeddings API key, when the endpoint needs one, is read only from the \
-         `{API_KEY_ENV}` environment variable, never from a flag. It is sent only over \
-         `https://`, or over plain `http://` to this machine (`localhost`, `127.0.0.0/8`, \
-         `::1`)."
-    )
 }
 
 #[derive(Debug, Clone, PartialEq, Subcommand)]
 pub enum Command {
     #[command(flatten)]
     Tool(Tool),
+    /// Take in a folder of Markdown notes: each list item, paragraph, table
+    /// or code block becomes a fact, under the topic its file and headings
+    /// name. A text that is stored already, also as an earlier version, is
+    /// left out, so the same folder can be imported again. The folder is only
+    /// read. Given the knowledge base's own folder after its database was
+    /// lost, this makes the database again from the Markdown copy.
+    Import {
+        /// The folder to read.
+        folder: PathBuf,
+    },
     /// Serve the tools to agents over MCP (stdio, newline-delimited JSON-RPC 2.0).
     Mcp,
     /// Serve the dashboard, a web page on this machine only
-    /// (http://127.0.0.1:<port>): every note and block the knowledge base
-    /// holds and whether the index is up to date, with controls to add,
-    /// replace and remove facts and to try a question. Every change re-syncs
-    /// the index.
+    /// (http://127.0.0.1:<port>): every fact by topic, with controls to add,
+    /// replace and remove facts and to try a search.
     Dashboard {
         /// Port on 127.0.0.1.
         #[arg(long, default_value_t = dashboard::DEFAULT_PORT)]
@@ -113,93 +102,137 @@ pub enum Command {
     },
 }
 
-/// The tools: every subcommand except `mcp`, which serves them.
+/// The tools an agent gets over MCP.
 #[derive(Debug, Clone, PartialEq, Subcommand)]
 pub enum Tool {
-    /// Bring the index up to date with the vault: compare each note's hash
-    /// with the stored one, embed only new or edited passages, drop deleted
-    /// ones. Run after editing notes.
-    Sync {
-        /// Report what would change without embedding or writing anything.
-        #[arg(long)]
-        dry_run: bool,
-    },
-    /// Store one fact in the vault as Markdown and index it. Skipped when the
-    /// same words are already stored anywhere in the vault. When the index cannot
-    /// take it (the embedder is down, say), the note is put back and the error
-    /// starts with `nothing was changed`.
-    Remember {
-        /// The fact, in plain words or Markdown. One fact per call.
-        text: String,
-        /// Note to append to, relative to the vault (`.md` optional).
-        #[arg(long, default_value = INBOX)]
-        note: String,
-        /// Section heading inside the note (added when missing).
-        #[arg(long)]
-        heading: Option<String>,
-    },
-    /// Take a fact out of the vault and the index: every block with the same
-    /// words, compared as fingerprints (case, spacing and punctuation aside),
-    /// never a passage that only means the same. Reports where the removed
-    /// blocks sat; nothing is removed when no block has these words. When the
-    /// index cannot follow (the embedder is down, say), the notes are put back
-    /// and the error starts with `nothing was changed`.
-    Forget {
-        /// The fact in its stored words, as `read` or `search` return them.
-        /// Each block of it is removed wherever it is stored.
-        text: String,
-        /// Only remove it from this note (relative to the vault, `.md`
-        /// optional).
-        #[arg(long)]
-        note: Option<String>,
-    },
-    /// Is this already in the knowledge base? Exact words are answered from
-    /// the stored block fingerprints without embedding; otherwise the nearest
-    /// passages by cosine similarity decide. Returns where the knowledge sits.
-    Check {
-        /// A fact, topic or question.
-        query: String,
-        /// Similarity from which a passage counts as covering the query.
-        #[arg(long, default_value_t = DEFAULT_MIN_SCORE)]
-        min_score: f32,
-    },
-    /// Passages most similar to a question, best first, with note, section,
-    /// line range and text.
+    /// Find facts by words, best match first, at most 20: each with its topic,
+    /// its text and, when it changed, what it said before. Any of the words may
+    /// match, in the fact, its topic, its search words or an earlier version.
+    /// The fact that matters is often not among the first ten: read them all.
     Search {
-        /// A question or topic.
-        query: String,
-        /// Maximum passages returned.
-        #[arg(long, default_value_t = 5)]
-        limit: usize,
-        /// Drop passages below this similarity.
-        #[arg(long, default_value_t = 0.0)]
-        min_score: f32,
+        /// Words the fact may contain, not the question: for "Who covers the
+        /// car if I crash?" pass `car vehicle insurance insurer insured policy
+        /// accident cover`. `word*` matches any ending.
+        words: String,
     },
-    /// What the knowledge base holds near a task, as a short list: one line
-    /// per passage (id, section, similarity, first words), best first,
-    /// without the text. Keep the ids that would change how the task is done
-    /// and fetch them with `read`; when none would, the knowledge base has
-    /// nothing for this task.
-    Topics {
-        /// The task or request, in the user's words.
-        task: String,
-        /// Maximum passages listed.
-        #[arg(long, default_value_t = DEFAULT_TOPICS)]
-        limit: usize,
+    /// Store one confirmed, durable fact per call. Skip guesses, possible
+    /// plans, progress reports and chatter even in a mixed message. If
+    /// nothing qualifies, do not call this tool. The same words are stored
+    /// once (case, spacing and punctuation aside): `stored` is then false, and
+    /// the stored fact gains the search words, things and links it lacked.
+    /// `new_things` are the ones no fact named before: when `similar` shows
+    /// the same thing under another name, make the two one with rename.
+    /// `dropped_links` are links of the replaced version that the new one does
+    /// not state: when one still holds, store the same text again with it. An
+    /// error means nothing was changed.
+    Remember {
+        /// One short, standalone fact. Preserve scope, exceptions, negation,
+        /// dates, units and exact identifiers. Omit filler, speculation,
+        /// secrets, transcripts and logs.
+        text: String,
+        /// 5 to 15 words that are not in the text but that someone would
+        /// search for when the fact matters: synonyms, the general term, and
+        /// the tasks it should change (for "Allergic to penicillin.":
+        /// `antibiotic medicine drug doctor prescription infection allergy`).
+        /// In English, and also in the language of the fact.
+        #[arg(long)]
+        words: String,
+        #[arg(long, required = true, value_name = "KIND: NAME", long_help = about_help())]
+        about: Vec<String>,
+        #[arg(long, value_name = "NAME RELATION NAME", long_help = links_help())]
+        links: Vec<String>,
+        /// Where it belongs, as `Topic` or `Topic > Section`, such as
+        /// `Health` or `Car > Oil`. Use one that `topics` lists when it fits.
+        /// Without it: the replaced fact's topic, else `Inbox`.
+        #[arg(long)]
+        topic: Option<String>,
+        /// The stored text that this fact makes wrong, in its stored words. It
+        /// is kept as an earlier version. Given the fact's own text, this sets
+        /// its topic, things and links anew, for example to take a wrong link
+        /// back; `check` shows the ones it has. Its search words stay when
+        /// `words` is empty.
+        #[arg(long)]
+        replaces: Option<String>,
     },
-    /// The passages behind ids from `topics`, with their text, in the order
-    /// given. Embeds nothing. Ids the index no longer holds come back as
-    /// `missing` (the note changed: list the topics again).
+    /// Remove a fact for good, with its earlier versions, or one earlier
+    /// version of a fact. Only a text with the same words goes (case, spacing
+    /// and punctuation aside); `removed` is empty when there is none. To
+    /// correct a fact, use remember with `replaces` instead.
+    Forget {
+        /// The fact in its stored words, as `search` or `read` return it.
+        text: String,
+    },
+    /// Is this very fact stored? `known` is true only for the same words
+    /// (case, spacing and punctuation aside), and `fact` is then all that is
+    /// stored with it, also its things and links. Otherwise `facts` holds the
+    /// stored facts that share the most words: read them, one may say the
+    /// same, or the opposite.
+    Check {
+        /// The fact.
+        text: String,
+    },
+    /// Follow how things relate. With names: each thing's links to other
+    /// things, such as `Gym PAID_FROM Nordbank account`, and every fact about
+    /// it or that names it. Use it when a task needs everything about a
+    /// person, contract, device or project, or what depends on it, and call it
+    /// again with the names in the links. Without names: the names of all
+    /// things, by kind.
+    Things {
+        /// Names of things, like `Nordbank account`. Pass several at once.
+        #[arg(alias = "name")]
+        names: Vec<String>,
+    },
+    /// Give a thing another name or kind, in every fact about it; the texts of
+    /// the facts stay. When another thing has that name already, the two
+    /// become one (`merged`). An error means nothing was changed.
+    Rename {
+        /// The thing's stored name.
+        name: String,
+        /// Its new name, or `Kind: Name` to change the kind too.
+        to: String,
+    },
+    /// The table of contents: every topic with its number of facts, and how
+    /// many of those were stored without search words or without things.
+    Topics,
+    /// Every fact of the topics given and of the topics below them, with what
+    /// it said before. For a task that touches a whole topic; to find single
+    /// facts, use search.
     Read {
-        /// Passage ids from `topics` (`note:first-last`, like `Car.md:8-8`).
-        // `id` is the field name in the topics rows, so an MCP call may use it.
-        #[arg(required = true, alias = "id")]
-        ids: Vec<String>,
+        /// Topics as `topics` lists them, like `Car` or `Car > Oil`.
+        #[arg(required = true, alias = "topic")]
+        topics: Vec<String>,
     },
-    /// The configured knowledge bases: each one's name, vault folder and
-    /// index file, with `"default": true` on the one a call uses when it names
-    /// no `instance`. Opens nothing, so it works while the embedder is down.
+    /// The configured knowledge bases: each one's name and folder, with
+    /// `"default": true` on the one a call uses when it names no `instance`.
+    /// Opens nothing.
     Instances,
+}
+
+/// What `about` takes, with the kinds of the ontology.
+fn about_help() -> String {
+    let kinds = KINDS.map(|(kind, what)| format!("`{kind}` ({what})"));
+    format!(
+        "What the fact is about: each thing as `Kind: Name`, such as `Agreement: Gym` or \
+         `Account: Nordbank account`, or by its name alone when it is stored already. Give every \
+         person, company, contract, device, project or place in the fact, under the name the \
+         facts use. `Person: I` is the user: enough alone when the fact names nothing else. The \
+         kinds are {}",
+        kinds.join(", ")
+    )
+}
+
+/// What `links` takes, with the relations of the ontology.
+fn links_help() -> String {
+    let relations = RELATIONS.iter().map(|r| {
+        let note = if r.note.is_empty() { "" } else { ", " };
+        format!("`{}` ({}{note}{})", r.name, r.ends(), r.note)
+    });
+    format!(
+        "How the fact says its things relate, each as `Name RELATION Name`, such as `Gym \
+         PAID_FROM Nordbank account`. Only what this fact says and what holds now. The \
+         relations, with the kinds they join, are {}",
+        relations.collect::<Vec<_>>().join(", ")
+    )
 }
 
 /// The name of a vault given as a bare PATH.
@@ -209,12 +242,11 @@ pub const DEFAULT_INSTANCE: &str = "default";
 /// takes as an argument.
 pub const INSTANCE: &str = "instance";
 
-/// One configured knowledge base: its name, vault folder and index file.
+/// One configured knowledge base: its name and folder.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Instance {
     pub name: String,
     pub vault: PathBuf,
-    pub index: PathBuf,
 }
 
 /// The configured knowledge bases, in `--vault` order, and the one a call
@@ -245,14 +277,13 @@ impl Instances {
         self.all.len() > 1
     }
 
-    /// Each instance's name, vault folder and index file, with
-    /// `"default": true` on the default one.
+    /// Each instance's name and folder, with `"default": true` on the
+    /// default one.
     pub fn list(&self) -> Value {
         let rows = self.all.iter().enumerate().map(|(at, instance)| {
             json!({
                 "name": instance.name,
                 "vault": instance.vault.display().to_string(),
-                "index": instance.index.display().to_string(),
                 "default": at == self.default,
             })
         });
@@ -271,7 +302,7 @@ impl Instances {
 }
 
 impl Settings {
-    /// The knowledge bases `--vault`, `--instance` and `--index` configure.
+    /// The knowledge bases `--vault` and `--instance` configure.
     /// Reads no file, so a wrong setting fails before anything is opened.
     pub fn instances(&self) -> Result<Instances> {
         if self.vault.is_empty() {
@@ -293,18 +324,8 @@ impl Settings {
             let vault = expand_home(path, home.as_deref());
             all.push(Instance {
                 name: name.to_string(),
-                index: vault.join(".chaos-kb").join("index.redb"),
                 vault,
             });
-        }
-        if let Some(index) = &self.index {
-            if all.len() > 1 {
-                bail!(
-                    "--index (CHAOS_KB_INDEX) takes a single --vault: with several, each \
-                     keeps its index at <vault>/.chaos-kb/index.redb"
-                );
-            }
-            all[0].index = index.clone();
         }
         let mut instances = Instances { all, default: 0 };
         if let Some(name) = &self.instance {
@@ -343,61 +364,70 @@ fn expand_home(path: &Path, home: Option<&Path>) -> PathBuf {
     }
 }
 
-/// Open `instance` and hand it to `use_kb`. Fails when its vault folder is
-/// missing; nothing else is opened or contacted before `use_kb` asks for it.
-pub fn with_kb<T>(
-    settings: &Settings,
-    instance: &Instance,
-    use_kb: impl FnOnce(Kb<'_>) -> Result<T>,
-) -> Result<T> {
-    let vault = ObsidianVault::new(&instance.vault)?;
-    let index = RedbIndex::new(&instance.index);
-    let api_key = std::env::var(API_KEY_ENV).ok();
-    let embedder = HttpEmbedder::new(&settings.embed_url, &settings.embed_model, api_key);
-    use_kb(Kb {
-        vault: &vault,
-        index: &index,
-        embedder: &embedder,
-    })
-}
-
 /// Run one tool: `instances` from the settings alone, every other tool on
 /// the knowledge base `instance` names, or the default one when `None`. With
 /// several instances, a report that is a JSON object names the one that
 /// answered.
 pub fn execute(settings: &Settings, instance: Option<&str>, tool: &Tool) -> Result<Value> {
     let instances = settings.instances()?;
-    let on = |use_kb: &dyn Fn(Kb<'_>) -> Result<Value>| -> Result<Value> {
-        let chosen = instances.get(instance)?;
-        let mut report = with_kb(settings, chosen, use_kb)?;
-        if instances.several()
-            && let Some(fields) = report.as_object_mut()
-        {
-            fields.insert(INSTANCE.into(), json!(chosen.name));
-        }
-        Ok(report)
-    };
-    match tool {
-        Tool::Instances => Ok(json!({ "instances": instances.list() })),
-        Tool::Sync { dry_run } => on(&|kb| report(kb.sync(*dry_run))),
+    if *tool == Tool::Instances {
+        return Ok(json!({ "instances": instances.list() }));
+    }
+    let chosen = instances.get(instance)?;
+    let store = Store::new(&chosen.vault)?;
+    let kb = Kb { facts: &store };
+    let topic = |raw: &String| Topic::parse(raw);
+    let mut report = match tool {
+        Tool::Search { words } => report(kb.search(words)),
         Tool::Remember {
             text,
-            note,
-            heading,
-        } => on(&|kb| report(kb.remember(text, &NotePath::parse(note)?, heading.as_deref()))),
-        Tool::Forget { text, note } => on(&|kb| {
-            let note = note.as_deref().map(NotePath::parse).transpose()?;
-            report(kb.forget(text, note.as_ref()))
-        }),
-        Tool::Check { query, min_score } => on(&|kb| report(kb.check(query, *min_score))),
-        Tool::Search {
-            query,
-            limit,
-            min_score,
-        } => on(&|kb| report(kb.search(query, *limit, *min_score))),
-        Tool::Topics { task, limit } => on(&|kb| report(kb.topics(task, *limit))),
-        Tool::Read { ids } => on(&|kb| report(kb.read(ids))),
+            words,
+            about,
+            links,
+            topic: under,
+            replaces,
+        } => report(kb.remember(&New {
+            text,
+            words,
+            about,
+            links,
+            topic: under.as_ref().map(topic).transpose()?.as_ref(),
+            replaces: replaces.as_deref(),
+        })),
+        Tool::Forget { text } => report(kb.forget(text)),
+        Tool::Check { text } => report(kb.check(text)),
+        Tool::Things { names } if names.is_empty() => report(kb.names()),
+        Tool::Things { names } => report(kb.things(names)),
+        Tool::Rename { name, to } => report(kb.rename(name, to)),
+        Tool::Topics => report(kb.topics()),
+        Tool::Read { topics } => {
+            let topics = topics.iter().map(topic).collect::<Result<Vec<_>>>()?;
+            report(kb.read(&topics))
+        }
+        Tool::Instances => unreachable!("answered above"),
+    }?;
+    if instances.several()
+        && let Some(fields) = report.as_object_mut()
+    {
+        fields.insert(INSTANCE.into(), json!(chosen.name));
     }
+    Ok(report)
+}
+
+/// Take the Markdown notes of `folder` into the default knowledge base.
+fn import(settings: &Settings, folder: &Path) -> Result<Value> {
+    let instances = settings.instances()?;
+    let vault = &instances.get(None)?.vault;
+    let mut store = Store::new(vault)?;
+    if folder.canonicalize()? == vault.canonicalize()? {
+        store = store.restoring();
+    }
+    let (facts, skipped) = markdown::read(folder)?;
+    let mut report = report(Kb { facts: &store }.import(&facts))?;
+    if !skipped.is_empty() {
+        report["skipped_files"] = json!(skipped);
+    }
+    Ok(report)
 }
 
 /// A use-case report as JSON.
@@ -409,13 +439,15 @@ fn report(report: Result<impl Serialize>) -> Result<Value> {
 /// report as pretty JSON on stdout.
 pub fn main() -> ExitCode {
     let Cli { settings, command } = Cli::parse();
+    let print = |report: Value| {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        Ok(())
+    };
     let outcome = match command {
+        Command::Import { folder } => import(&settings, &folder).and_then(print),
         Command::Mcp => mcp::serve(&settings),
         Command::Dashboard { port } => dashboard::serve(&settings, port),
-        Command::Tool(tool) => execute(&settings, None, &tool).and_then(|report| {
-            println!("{}", serde_json::to_string_pretty(&report)?);
-            Ok(())
-        }),
+        Command::Tool(tool) => execute(&settings, None, &tool).and_then(print),
     };
     match outcome {
         Ok(()) => ExitCode::SUCCESS,
@@ -432,36 +464,29 @@ mod tests {
     use clap::CommandFactory;
     use std::path::Path;
 
-    fn settings(vaults: &[&str], instance: Option<&str>, index: Option<&str>) -> Settings {
+    fn settings(vaults: &[&str], instance: Option<&str>) -> Settings {
         Settings {
             vault: vaults.iter().map(PathBuf::from).collect(),
             instance: instance.map(str::to_string),
-            index: index.map(PathBuf::from),
-            embed_url: "http://127.0.0.1:9/v1".into(),
-            embed_model: "none".into(),
         }
     }
 
     fn instances(vaults: &[&str]) -> Instances {
-        settings(vaults, None, None).instances().unwrap()
+        settings(vaults, None).instances().unwrap()
     }
 
-    fn refusal(vaults: &[&str], instance: Option<&str>, index: Option<&str>) -> String {
-        format!(
-            "{:#}",
-            settings(vaults, instance, index).instances().unwrap_err()
-        )
+    fn refusal(vaults: &[&str], instance: Option<&str>) -> String {
+        format!("{:#}", settings(vaults, instance).instances().unwrap_err())
     }
 
-    /// `(name, vault, index)` of every instance.
-    fn rows(instances: &Instances) -> Vec<(String, PathBuf, PathBuf)> {
+    /// `(name, folder)` of every instance.
+    fn rows(instances: &Instances) -> Vec<(String, PathBuf)> {
         let rows = instances.all().iter();
-        rows.map(|i| (i.name.clone(), i.vault.clone(), i.index.clone()))
-            .collect()
+        rows.map(|i| (i.name.clone(), i.vault.clone())).collect()
     }
 
-    fn row(name: &str, vault: &str, index: &str) -> (String, PathBuf, PathBuf) {
-        (name.into(), vault.into(), index.into())
+    fn row(name: &str, vault: &str) -> (String, PathBuf) {
+        (name.into(), vault.into())
     }
 
     #[test]
@@ -472,31 +497,23 @@ mod tests {
     #[test]
     fn about_is_the_agent_workflow() {
         let about = Cli::command().get_long_about().map(|a| a.to_string());
-        let about = about.expect("a workflow paragraph after the summary");
+        let about = about
+            .expect("a workflow paragraph after the summary")
+            .to_lowercase();
         for step in [
+            "search",
             "topics",
             "read",
-            "check",
-            "search",
+            "things",
+            "links",
             "remember",
+            "replaces",
             "forget",
-            "sync",
             "instances",
             "instance",
         ] {
             assert!(about.contains(step), "{step}: {about}");
         }
-    }
-
-    #[test]
-    fn help_never_prints_the_embed_url_from_the_environment() {
-        // Tests cannot set variables (no `unsafe`), so `PATH`, which is
-        // always set, stands in for `CHAOS_KB_EMBED_URL`.
-        let path = std::env::var("PATH").unwrap();
-        let mut cli = Cli::command().mut_arg("embed_url", |a| a.env("PATH"));
-        let help = cli.render_long_help().to_string();
-        assert!(help.contains("[env: PATH]"), "{help}");
-        assert!(!help.contains(&path), "{help}");
     }
 
     #[test]
@@ -509,7 +526,7 @@ mod tests {
             "/work",
             "--instance",
             "personal",
-            "sync",
+            "topics",
         ])
         .unwrap();
         let vaults = [PathBuf::from("personal=/notes"), PathBuf::from("/work")];
@@ -518,80 +535,42 @@ mod tests {
     }
 
     #[test]
-    fn a_bare_path_is_named_default_and_keeps_its_index_inside() {
+    fn a_vault_is_a_path_with_or_without_a_name() {
+        let found = instances(&["/notes", "personal=/home/me/Knowledge", "work_2-b=/a/b=c"]);
         assert_eq!(
-            rows(&instances(&["/notes"])),
-            [row("default", "/notes", "/notes/.chaos-kb/index.redb")]
-        );
-        let index = settings(&["/notes"], None, Some("/tmp/kb.redb"));
-        assert_eq!(
-            rows(&index.instances().unwrap()),
-            [row("default", "/notes", "/tmp/kb.redb")]
-        );
-    }
-
-    #[test]
-    fn name_eq_path_names_the_vault() {
-        assert_eq!(
-            rows(&instances(&[
-                "personal=/home/me/Knowledge",
-                "work_2-b=/srv/kb"
-            ])),
+            rows(&found),
             [
-                row(
-                    "personal",
-                    "/home/me/Knowledge",
-                    "/home/me/Knowledge/.chaos-kb/index.redb"
-                ),
-                row("work_2-b", "/srv/kb", "/srv/kb/.chaos-kb/index.redb"),
+                row("default", "/notes"),
+                row("personal", "/home/me/Knowledge"),
+                row("work_2-b", "/a/b=c"), // only the first `=` splits
             ]
         );
-        // Only the first `=` splits.
-        assert_eq!(
-            rows(&instances(&["work=/a/b=c"])),
-            [row("work", "/a/b=c", "/a/b=c/.chaos-kb/index.redb")]
-        );
-    }
-
-    #[test]
-    fn text_before_the_first_eq_that_is_no_name_leaves_the_whole_path() {
         for path in ["/a/b=c", "./x=y", "my notes=z", "a.b=c", "=x", "é=x"] {
-            let found = rows(&instances(&[path]));
-            let index = format!("{path}/.chaos-kb/index.redb");
-            assert_eq!(found, [row("default", path, &index)], "{path}");
+            assert_eq!(rows(&instances(&[path])), [row("default", path)], "{path}");
         }
     }
 
     #[test]
     fn two_vaults_with_one_name_are_refused() {
-        let e = refusal(&["/a", "/b"], None, None);
+        let e = refusal(&["/a", "/b"], None);
         assert!(e.contains("`default`") && e.contains("NAME=PATH"), "{e}");
-        let e = refusal(&["work=/a", "personal=/p", "work=/b"], None, None);
+        let e = refusal(&["work=/a", "personal=/p", "work=/b"], None);
         assert!(e.contains("`work`") && e.contains("NAME=PATH"), "{e}");
         assert!(!e.contains("`personal`"), "{e}");
     }
 
     #[test]
     fn a_name_without_a_folder_is_refused() {
-        let e = refusal(&["work="], None, None);
+        let e = refusal(&["work="], None);
         assert!(e.contains("work="), "{e}");
-    }
-
-    #[test]
-    fn index_takes_a_single_vault() {
-        let e = refusal(&["a=/a", "b=/b"], None, Some("/tmp/kb.redb"));
-        assert!(e.contains("--index"), "{e}");
-        assert!(e.contains("<vault>/.chaos-kb/index.redb"), "{e}");
     }
 
     #[test]
     fn the_default_is_the_first_vault_or_the_one_instance_names() {
         let vaults = ["personal=/p", "molecule=/m"];
-        let first = settings(&vaults, None, None).instances().unwrap();
+        let first = settings(&vaults, None).instances().unwrap();
         assert_eq!(first.get(None).unwrap().name, "personal");
-        let chosen = settings(&vaults, Some("molecule"), None)
-            .instances()
-            .unwrap();
+        let chosen = settings(&vaults, Some("molecule")).instances().unwrap();
         assert_eq!(chosen.get(None).unwrap().name, "molecule");
         assert_eq!(chosen.get(Some("personal")).unwrap().name, "personal");
         assert!(chosen.several());
@@ -601,11 +580,11 @@ mod tests {
     #[test]
     fn an_unknown_instance_is_refused_with_the_names_configured() {
         let vaults = ["personal=/p", "molecule=/m"];
-        let e = refusal(&vaults, Some("nope"), None);
+        let e = refusal(&vaults, Some("nope"));
         for name in ["`nope`", "`personal`", "`molecule`"] {
             assert!(e.contains(name), "{name}: {e}");
         }
-        let configured = settings(&vaults, None, None).instances().unwrap();
+        let configured = settings(&vaults, None).instances().unwrap();
         let e = format!("{:#}", configured.get(Some("nope")).unwrap_err());
         for name in ["`nope`", "`personal`", "`molecule`"] {
             assert!(e.contains(name), "{name}: {e}");
@@ -627,67 +606,85 @@ mod tests {
 
     #[test]
     fn execute_needs_a_vault() {
-        let none = settings(&[], None, None);
-        for tool in [Tool::Sync { dry_run: true }, Tool::Instances] {
-            let e = execute(&none, None, &tool).unwrap_err();
+        for tool in [Tool::Topics, Tool::Instances] {
+            let e = execute(&settings(&[], None), None, &tool).unwrap_err();
             assert_eq!(e.to_string(), "set --vault or CHAOS_KB_VAULT");
         }
     }
 
     #[test]
     fn instances_lists_every_vault_and_opens_none() {
-        // Neither folder exists, and the embedder is unreachable.
-        let configured = settings(
-            &["personal=/nowhere/p", "molecule=/nowhere/m"],
-            Some("molecule"),
-            None,
-        );
-        let report = execute(&configured, None, &Tool::Instances).unwrap();
+        // Neither folder exists.
+        let two = ["personal=/nowhere/p", "molecule=/nowhere/m"];
+        let report = execute(&settings(&two, Some("molecule")), None, &Tool::Instances);
         assert_eq!(
-            report,
+            report.unwrap(),
             json!({"instances": [
-                {"name": "personal", "vault": "/nowhere/p",
-                 "index": "/nowhere/p/.chaos-kb/index.redb", "default": false},
-                {"name": "molecule", "vault": "/nowhere/m",
-                 "index": "/nowhere/m/.chaos-kb/index.redb", "default": true},
+                {"name": "personal", "vault": "/nowhere/p", "default": false},
+                {"name": "molecule", "vault": "/nowhere/m", "default": true},
             ]})
         );
-        let one = execute(
-            &settings(&["/nowhere/p"], None, None),
-            None,
-            &Tool::Instances,
-        );
-        assert_eq!(one.unwrap()["instances"][0]["name"], "default");
+        let missing = execute(&settings(&two, None), None, &Tool::Topics);
+        assert!(missing.unwrap_err().to_string().contains("/nowhere/p"));
     }
 
     #[test]
     fn with_several_instances_a_report_names_the_one_that_answered() {
         let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        std::fs::write(a.path().join("A.md"), "# A\n\nTea at five.\n").unwrap();
-        std::fs::write(b.path().join("B.md"), "# B\n\nCoffee at nine.\n").unwrap();
         let (a, b) = (a.path().display(), b.path().display());
-        let two = settings(&[&format!("a={a}"), &format!("b={b}")], None, None);
-        let dry = Tool::Sync { dry_run: true };
-
-        let first = execute(&two, None, &dry).unwrap();
+        let two = settings(&[&format!("a={a}"), &format!("b={b}")], None);
+        let tea = Tool::Remember {
+            text: "Tea at five.".into(),
+            words: "drink".into(),
+            about: vec!["Person: I".into()],
+            links: vec![],
+            topic: Some("Habits".into()),
+            replaces: None,
+        };
+        let stored = execute(&two, Some("b"), &tea).unwrap();
+        assert_eq!(stored["instance"], "b");
+        assert_eq!(execute(&two, None, &Tool::Topics).unwrap()["facts"], 0);
+        let named = execute(&two, Some("b"), &Tool::Topics).unwrap();
         assert_eq!(
-            (&first["instance"], &first["added"]),
-            (&json!("a"), &json!(["A.md"]))
+            (&named["instance"], &named["facts"]),
+            (&json!("b"), &json!(1))
         );
-        let named = execute(&two, Some("b"), &dry).unwrap();
-        assert_eq!(
-            (&named["instance"], &named["added"]),
-            (&json!("b"), &json!(["B.md"]))
-        );
-        let e = execute(&two, Some("c"), &dry).unwrap_err().to_string();
+        let e = execute(&two, Some("c"), &Tool::Topics)
+            .unwrap_err()
+            .to_string();
         assert!(
             e.contains("`c`") && e.contains("`a`") && e.contains("`b`"),
             "{e}"
         );
-
         // With one instance the report is the use-case's alone.
-        let one = execute(&settings(&[&a.to_string()], None, None), None, &dry).unwrap();
-        assert_eq!(one["added"], json!(["A.md"]));
+        let one = execute(&settings(&[&b.to_string()], None), None, &Tool::Topics).unwrap();
         assert!(one.get("instance").is_none(), "{one}");
+    }
+
+    #[test]
+    fn a_folder_of_notes_is_imported_and_a_lost_database_restored() {
+        let (notes, vault) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::fs::write(notes.path().join("Car.md"), "# Car\n\n- Blue.\n- Fast.\n").unwrap();
+        std::fs::write(notes.path().join("a:b.md"), "Text.\n").unwrap();
+        let one = settings(&[&vault.path().display().to_string()], None);
+        let report = import(&one, notes.path()).unwrap();
+        assert_eq!(report, json!({"added": 2, "skipped_files": ["a:b.md"]}));
+        let read = Tool::Read {
+            topics: vec!["Car".into()],
+        };
+        let facts = |report: &Value| {
+            let facts = report["facts"].as_array().unwrap().clone();
+            facts.iter().map(|f| f["text"].clone()).collect::<Vec<_>>()
+        };
+        let before = facts(&execute(&one, None, &read).unwrap());
+        assert_eq!(before, ["Blue.", "Fast."]);
+
+        std::fs::remove_file(Store::file(vault.path())).unwrap();
+        let e = execute(&one, None, &read).unwrap_err();
+        assert!(e.to_string().contains("chaos-kb import"), "{e}");
+        let e = import(&one, notes.path()).unwrap_err();
+        assert!(e.to_string().contains("chaos-kb import"), "{e}");
+        assert_eq!(import(&one, vault.path()).unwrap()["added"], 2);
+        assert_eq!(facts(&execute(&one, None, &read).unwrap()), before);
     }
 }

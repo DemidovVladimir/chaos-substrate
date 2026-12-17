@@ -10,7 +10,8 @@
 
 use super::cli::{self, INSTANCE, Settings};
 use super::tools::{self, Run};
-use crate::domain::presence::DEFAULT_MIN_SCORE;
+use crate::adapters::store::Store;
+use crate::application::Kb;
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::io::{Read, Write};
@@ -61,9 +62,9 @@ pub struct Response {
 /// Serve the dashboard of the configured knowledge base on
 /// `127.0.0.1:<port>` until the process is stopped.
 pub fn serve(settings: &Settings, port: u16) -> Result<()> {
-    // A missing vault fails now, not on the first page load.
+    // A missing folder fails now, not on the first page load.
     for instance in settings.instances()?.all() {
-        cli::with_kb(settings, instance, |_| Ok(()))?;
+        Store::new(&instance.vault)?;
     }
     let listener = TcpListener::bind(("127.0.0.1", port))
         .with_context(|| format!("listening on 127.0.0.1:{port}"))?;
@@ -74,8 +75,7 @@ pub fn serve(settings: &Settings, port: u16) -> Result<()> {
 
 /// Answer every connection on its own thread: a browser may keep one
 /// connection open and idle while it sends its request on another. Each
-/// request opens the knowledge base afresh, as a CLI command does, so the
-/// index and vault locks keep them in turn.
+/// request opens the knowledge base afresh, as a CLI command does.
 fn run(listener: TcpListener, settings: &Settings) -> Result<()> {
     let port = listener.local_addr()?.port();
     for stream in listener.incoming() {
@@ -103,21 +103,20 @@ fn answer(mut stream: TcpStream, port: u16, settings: &Settings) {
     let _ = write_response(&mut stream, &response);
 }
 
-/// The overview of the knowledge base `instance` names (the default one
-/// when `None`), with its vault folder, every configured instance and which
-/// one this is, the line `check` draws by default, and this build's version.
+/// Every fact of the knowledge base `instance` names (the default one when
+/// `None`), with its folder, every configured instance and which one this is,
+/// and this build's version.
 fn overview(settings: &Settings, instance: Option<&str>) -> Result<Value> {
     let instances = settings.instances()?;
     let shown = instances.get(instance)?;
-    cli::with_kb(settings, shown, |kb| {
-        let mut overview = serde_json::to_value(kb.overview()?)?;
-        overview["vault"] = json!(shown.vault.display().to_string());
-        overview["instance"] = json!(shown.name);
-        overview["instances"] = instances.list();
-        overview["min_score"] = json!(DEFAULT_MIN_SCORE);
-        overview["version"] = json!(env!("CARGO_PKG_VERSION"));
-        Ok(overview)
-    })
+    let store = Store::new(&shown.vault)?;
+    Ok(json!({
+        "facts": Kb { facts: &store }.overview()?,
+        "vault": shown.vault.display().to_string(),
+        "instance": shown.name,
+        "instances": instances.list(),
+        "version": env!("CARGO_PKG_VERSION"),
+    }))
 }
 
 /// Answer one request to the server listening on `port`. `overview` and
@@ -426,22 +425,19 @@ mod tests {
 
     #[test]
     fn the_overview_is_json_and_its_failure_a_500() {
-        let fine = |_: Option<&str>| Ok(json!({"synced": true}));
+        let fine = |_: Option<&str>| Ok(json!({"facts": []}));
         let done = respond(&get("/api/overview"), PORT, &fine, &untouched);
-        assert_eq!((done.status, body(&done)), (200, json!({"synced": true})));
-        let broken = |_: Option<&str>| Err(anyhow!("index is locked").context("reading the index"));
+        assert_eq!((done.status, body(&done)), (200, json!({"facts": []})));
+        let broken = |_: Option<&str>| Err(anyhow!("the file is gone").context("reading"));
         let failed = respond(&get("/api/overview"), PORT, &broken, &untouched);
         assert_eq!(failed.status, 500);
-        assert_eq!(
-            body(&failed),
-            json!({"error": "reading the index: index is locked"})
-        );
+        assert_eq!(body(&failed), json!({"error": "reading: the file is gone"}));
     }
 
     #[test]
     fn tools_run_parsed_like_an_mcp_call() {
         let done = respond(
-            &post("kb_forget", r#"{"text": "Tea at 5", "note": "Habits"}"#),
+            &post("kb_forget", r#"{"text": "Tea at 5"}"#),
             PORT,
             &untouched_overview,
             &echo,
@@ -449,22 +445,20 @@ mod tests {
         assert_eq!(done.status, 200);
         let forget = Tool::Forget {
             text: "Tea at 5".into(),
-            note: Some("Habits".into()),
         };
         assert_eq!(body(&done), echo(None, &forget).unwrap());
-        let broken = |_: Option<&str>, _: &Tool| Err(anyhow!("the embedder is down"));
-        let failed = respond(&post("kb_sync", "{}"), PORT, &untouched_overview, &broken);
+        let broken = |_: Option<&str>, _: &Tool| Err(anyhow!("the disk is full"));
+        let failed = respond(&post("kb_topics", "{}"), PORT, &untouched_overview, &broken);
         assert_eq!(failed.status, 500);
-        assert_eq!(body(&failed), json!({"error": "the embedder is down"}));
+        assert_eq!(body(&failed), json!({"error": "the disk is full"}));
     }
 
     #[test]
     fn tools_run_on_the_instance_the_post_names() {
-        let post = post("kb_sync", r#"{"dry_run": true, "instance": "work"}"#);
+        let post = post("kb_topics", r#"{"instance": "work"}"#);
         let done = respond(&post, PORT, &untouched_overview, &echo);
         assert_eq!(done.status, 200);
-        let sync = Tool::Sync { dry_run: true };
-        assert_eq!(body(&done), echo(Some("work"), &sync).unwrap());
+        assert_eq!(body(&done), echo(Some("work"), &Tool::Topics).unwrap());
         let listed = respond(&post_instances(), PORT, &untouched_overview, &echo);
         assert_eq!(body(&listed), echo(None, &Tool::Instances).unwrap());
     }
@@ -484,10 +478,10 @@ mod tests {
         assert_eq!(bad.status, 400);
         assert!(body(&bad)["error"].as_str().unwrap().contains("required"));
         assert_eq!(status(&post("kb_check", "{nope")), 400);
-        for name in ["kb_nope", "kb_mcp", "kb_dashboard", ""] {
+        for name in ["kb_nope", "kb_mcp", "kb_import", ""] {
             assert_eq!(status(&post(name, "{}")), 404, "{name}");
         }
-        assert_eq!(status(&get("/api/tools/kb_sync")), 405);
+        assert_eq!(status(&get("/api/tools/kb_topics")), 405);
         assert_eq!(
             status(&Request {
                 method: "POST".into(),
@@ -502,7 +496,7 @@ mod tests {
     fn tools_refuse_other_pages_and_bodies_that_are_not_json() {
         let from = |origin: &str| Request {
             origin: Some(origin.into()),
-            ..post("kb_sync", "{}")
+            ..post("kb_topics", "{}")
         };
         for origin in ["https://evil.example", "null", "http://127.0.0.1:1"] {
             assert_eq!(status(&from(origin)), 403, "{origin}");
@@ -514,7 +508,7 @@ mod tests {
         ] {
             let request = Request {
                 content_type: kind.map(str::to_string),
-                ..post("kb_sync", "{}")
+                ..post("kb_topics", "{}")
             };
             assert_eq!(status(&request), 415, "{kind:?}");
         }
@@ -522,7 +516,7 @@ mod tests {
         let local = Request {
             origin: None,
             content_type: Some("Application/JSON; charset=utf-8".into()),
-            ..post("kb_sync", "{}")
+            ..post("kb_topics", "{}")
         };
         let done = respond(&local, PORT, &untouched_overview, &echo);
         assert_eq!(done.status, 200);
@@ -601,124 +595,69 @@ mod tests {
         assert_eq!(body, r#"{"error":"not found"}"#);
     }
 
-    #[test]
-    fn a_real_browser_round_trip() {
-        let vault = tempfile::tempdir().unwrap();
-        std::fs::write(vault.path().join("Car.md"), "# Car\n\nOil every 10k.\n").unwrap();
+    /// Serve `vaults` on a free port; the address of the server.
+    fn served(vaults: Vec<String>, instance: Option<&str>) -> String {
         let settings = Settings {
-            vault: vec![PathBuf::from(vault.path())],
-            instance: None,
-            index: None,
-            embed_url: "http://127.0.0.1:9/v1".into(),
-            embed_model: "none".into(),
+            vault: vaults.into_iter().map(PathBuf::from).collect(),
+            instance: instance.map(str::to_string),
         };
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         std::thread::spawn(move || run(listener, &settings));
-        let agent = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .build()
-            .new_agent();
-        let base = format!("http://127.0.0.1:{port}");
-
-        let mut page = agent.get(format!("{base}/")).call().unwrap();
-        assert_eq!(page.status(), 200);
-        let csp = page.headers().get("content-security-policy").unwrap();
-        assert!(csp.to_str().unwrap().contains("connect-src 'self'"));
-        assert!(
-            page.body_mut()
-                .read_to_string()
-                .unwrap()
-                .contains("<title>")
-        );
-
-        let mut overview = agent.get(format!("{base}/api/overview")).call().unwrap();
-        assert_eq!(overview.status(), 200);
-        let overview: Value = overview.body_mut().read_json().unwrap();
-        assert_eq!(overview["notes"][0]["path"], "Car.md");
-        assert_eq!(overview["notes"][0]["state"], "new");
-        assert_eq!(overview["synced"], false);
-        let shown = vault.path().display().to_string();
-        assert_eq!(overview["vault"], shown);
-        assert_eq!(overview["instance"], "default");
-        assert_eq!(overview["instances"].as_array().map(Vec::len), Some(1));
-
-        let evil = agent
-            .post(format!("{base}/api/tools/kb_sync"))
-            .header("Origin", "https://evil.example")
-            .header("Content-Type", "application/json")
-            .send("{}")
-            .unwrap();
-        assert_eq!(evil.status(), 403);
-        let dry = agent
-            .post(format!("{base}/api/tools/kb_sync"))
-            .header("Content-Type", "application/json")
-            .send(r#"{"dry_run": true}"#);
-        let mut dry = dry.unwrap();
-        assert_eq!(dry.status(), 200);
-        let report: Value = dry.body_mut().read_json().unwrap();
-        assert_eq!(report["added"], json!(["Car.md"]));
-        assert_eq!(report["added"], overview["pending"]["added"]);
-        // One instance: the report is the tool's alone, as over MCP.
-        assert!(report.get("instance").is_none(), "{report}");
+        format!("http://127.0.0.1:{port}")
     }
 
     #[test]
     fn a_real_round_trip_through_two_instances() {
         let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        std::fs::write(a.path().join("Car.md"), "# Car\n\nOil every 10k.\n").unwrap();
-        std::fs::write(b.path().join("Lab.md"), "# Lab\n\nAssay on Fridays.\n").unwrap();
-        let settings = Settings {
-            vault: vec![
-                PathBuf::from(format!("personal={}", a.path().display())),
-                PathBuf::from(format!("molecule={}", b.path().display())),
-            ],
-            instance: Some("molecule".into()),
-            index: None,
-            embed_url: "http://127.0.0.1:9/v1".into(),
-            embed_model: "none".into(),
+        let (a, b) = (a.path().display(), b.path().display());
+        let base = served(
+            vec![format!("personal={a}"), format!("molecule={b}")],
+            Some("molecule"),
+        );
+        let agent = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .build()
+            .new_agent();
+        let mut page = agent.get(format!("{base}/")).call().unwrap();
+        assert_eq!(page.status(), 200);
+        let csp = page.headers().get("content-security-policy").unwrap();
+        assert!(csp.to_str().unwrap().contains("connect-src 'self'"));
+        let html = page.body_mut().read_to_string().unwrap();
+        assert!(html.contains("<title>"));
+
+        let post = |origin: &str, body: &str| {
+            let request = agent.post(format!("{base}/api/tools/kb_remember"));
+            let request = request.header("Content-Type", "application/json");
+            request.header("Origin", origin).send(body).unwrap()
         };
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
-        std::thread::spawn(move || run(listener, &settings));
-        let base = format!("http://127.0.0.1:{port}");
-        let agent = ureq::Agent::new_with_defaults();
+        let car = r#"{"text": "The car is blue.", "words": "colour", "topic": "Car",
+                      "about": "Object: Car; Concept: Blue", "links": "Car HAS Blue",
+                      "instance": "personal"}"#;
+        assert_eq!(post("https://evil.example", car).status(), 403);
+        let stored: Value = post(&base, car).body_mut().read_json().unwrap();
+        assert_eq!(stored["stored"], true);
+        assert_eq!(stored["instance"], "personal");
+
         let overview = |query: &str| -> Value {
             let url = format!("{base}/api/overview{query}");
-            agent
-                .get(url)
-                .call()
-                .unwrap()
-                .body_mut()
-                .read_json()
-                .unwrap()
+            let mut answer = agent.get(url).call().unwrap();
+            assert_eq!(answer.status(), 200);
+            answer.body_mut().read_json().unwrap()
         };
-
         // It starts on the instance `--instance` names.
         let first = overview("");
         assert_eq!(first["instance"], "molecule");
-        assert_eq!(first["notes"][0]["path"], "Lab.md");
-        let names: Vec<&Value> = first["instances"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|i| &i["name"])
-            .collect();
-        assert_eq!(names, ["personal", "molecule"]);
+        assert_eq!(first["facts"], json!([]));
         assert_eq!(first["instances"][1]["default"], true);
-
         let other = overview("?instance=personal");
-        assert_eq!(other["instance"], "personal");
-        assert_eq!(other["notes"][0]["path"], "Car.md");
-        assert_eq!(other["vault"], a.path().display().to_string());
-
-        let mut dry = agent
-            .post(format!("{base}/api/tools/kb_sync"))
-            .header("Content-Type", "application/json")
-            .send(r#"{"dry_run": true, "instance": "personal"}"#)
-            .unwrap();
-        let report: Value = dry.body_mut().read_json().unwrap();
-        assert_eq!(report["added"], json!(["Car.md"]));
-        assert_eq!(report["instance"], "personal");
+        assert_eq!(other["vault"], a.to_string());
+        assert_eq!(other["facts"][0]["text"], "The car is blue.");
+        assert_eq!(other["facts"][0]["words"], "colour");
+        assert_eq!(
+            other["facts"][0]["about"],
+            json!(["Object: Car", "Concept: Blue"])
+        );
+        assert_eq!(other["facts"][0]["links"], json!(["Car HAS Blue"]));
     }
 }

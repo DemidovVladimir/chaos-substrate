@@ -1,6 +1,4 @@
-//! Port implementations: the Obsidian vault on disk, the redb index file and
-//! an OpenAI-compatible embeddings endpoint (Ollama by default).
+//! The outside world: the Relate database and its Markdown copy.
 
-pub mod embedder;
-pub mod obsidian;
-pub mod redb_index;
+pub mod markdown;
+pub mod store;

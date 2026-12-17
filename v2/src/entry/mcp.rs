@@ -121,7 +121,6 @@ fn call(params: &Value, run: &Run) -> Result<Value, Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::presence::DEFAULT_MIN_SCORE;
     use crate::entry::cli::Cli;
     use anyhow::anyhow;
     use clap::CommandFactory;
@@ -134,7 +133,7 @@ mod tests {
     }
 
     fn broken(_: Option<&str>, _: &Tool) -> Result<Value> {
-        Err(anyhow!("index is locked").context("search failed"))
+        Err(anyhow!("the file is gone").context("search failed"))
     }
 
     fn untouched(_: Option<&str>, tool: &Tool) -> Result<Value> {
@@ -229,7 +228,7 @@ mod tests {
         let initialized = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
         assert_eq!(handle(&initialized, &untouched), None);
         let call = json!({"jsonrpc": "2.0", "method": "tools/call",
-            "params": {"name": "kb_sync", "arguments": {}}});
+            "params": {"name": "kb_topics", "arguments": {}}});
         assert_eq!(handle(&call, &untouched), None);
     }
 
@@ -266,12 +265,10 @@ mod tests {
 
     #[test]
     fn calls_run_the_parsed_command() {
-        let done = call("kb_search", json!({"query": "tea", "limit": 2}), &echo);
+        let done = call("kb_search", json!({"words": "tea"}), &echo);
         assert_eq!(done["isError"], false);
         let search = Tool::Search {
-            query: "tea".into(),
-            limit: 2,
-            min_score: 0.0,
+            words: "tea".into(),
         };
         let text = echo(None, &search).unwrap().to_string();
         assert_eq!(done["content"], json!([{"type": "text", "text": text}]));
@@ -279,13 +276,10 @@ mod tests {
 
     #[test]
     fn a_call_runs_on_the_instance_it_names() {
-        let arguments = json!({"query": "tea", "instance": "molecule"});
+        let arguments = json!({"text": "tea", "instance": "molecule"});
         let done = call("kb_check", arguments, &echo);
         assert_eq!(done["isError"], false);
-        let check = Tool::Check {
-            query: "tea".into(),
-            min_score: DEFAULT_MIN_SCORE,
-        };
+        let check = Tool::Check { text: "tea".into() };
         let text = echo(Some("molecule"), &check).unwrap().to_string();
         assert_eq!(done["content"][0]["text"], text);
 
@@ -298,11 +292,9 @@ mod tests {
 
     #[test]
     fn missing_arguments_mean_none() {
-        let params = json!({"name": "kb_sync"});
+        let params = json!({"name": "kb_topics"});
         let done = result(request("tools/call", params), &echo);
-        let text = echo(None, &Tool::Sync { dry_run: false })
-            .unwrap()
-            .to_string();
+        let text = echo(None, &Tool::Topics).unwrap().to_string();
         assert_eq!(done["content"][0]["text"], text);
     }
 
@@ -316,9 +308,9 @@ mod tests {
 
     #[test]
     fn failures_are_a_tool_error_with_their_causes() {
-        let done = call("kb_check", json!({"query": "tea"}), &broken);
+        let done = call("kb_check", json!({"text": "tea"}), &broken);
         assert_eq!(done["isError"], true);
-        let text = "search failed: index is locked";
+        let text = "search failed: the file is gone";
         assert_eq!(done["content"], json!([{"type": "text", "text": text}]));
     }
 
@@ -333,7 +325,7 @@ mod tests {
         assert_eq!(bad["error"]["code"], -32700);
         assert_eq!(bad["id"], Value::Null);
 
-        let line = br#"{"jsonrpc":"2.0","id":"a","method":"tools/call","params":{"name":"kb_check","arguments":{"query":"line\nbreak"}}}"#;
+        let line = br#"{"jsonrpc":"2.0","id":"a","method":"tools/call","params":{"name":"kb_check","arguments":{"text":"line\nbreak"}}}"#;
         let pong = answer(line, &echo).unwrap();
         assert!(!pong.contains('\n'), "{pong}");
         let pong: Value = serde_json::from_str(&pong).unwrap();

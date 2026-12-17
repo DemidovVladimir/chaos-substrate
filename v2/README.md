@@ -1,252 +1,160 @@
 # chaos-kb
 
-A personal knowledge base for agents. You write down what you know, such as your education,
-licences, certificates, how you maintain your car, how you like to communicate, or your medical
-treatment, as ordinary Markdown notes in one folder. chaos-kb indexes that folder so an agent can
-ask three questions quickly:
+A personal knowledge base for agents: short facts about you, such as how you like to
+communicate, your medication, your licences or the rules of a project. Any agent that speaks MCP
+can look them up before it works, and store what you tell it.
 
-1. **Is this already known?** (`check`). If the same words are stored, chaos-kb answers by
-   looking up their fingerprint, without calling the embedding model. Otherwise it compares
-   meaning: the cosine similarity of embeddings.
-2. **What do my notes say about it?** (`search`). It returns the closest passages, each with its
-   note, section, line range and text.
-3. **Which of my notes matter for this task?** (`topics`, then `read`). `topics` lists the
-   closest passages as one short line each, without their text; the agent keeps the ones that
-   would change how it does the task and fetches only those with `read`. See
-   [How `topics` and `read` work together](#how-topics-and-read-work-together).
+Version 3 keeps the facts in [Relate](https://relatedb.ai), an
+embedded graph database, instead of Markdown notes with an embedding index. It needs no Ollama, no
+embedding model and no server of its own.
 
-When the answer is "not known", the agent asks you and stores your answer with `remember`. That
-asking behaviour belongs to your agent. chaos-kb is only the memory and the quick lookups. When a
-stored fact is wrong or no longer true, `forget` takes it out by its words, and `remember` stores
-the correction. To see what is stored, and to add, replace or remove facts yourself, open the
-[dashboard](#dashboard).
-
-Everything runs on your machine. The notes are files you own, the index is one file next to
-them, and embeddings come from a local [Ollama](https://ollama.com) model. Nothing is sent
-anywhere unless you point chaos-kb at a cloud embeddings API yourself.
-
-This is version 2 of Chaos Substrate, in the `v2/` folder. It shares no code with the 1.0 crate
-at the repository root, which indexes code repositories into Postgres.
+```text
+ agent ── MCP ──▶ chaos-kb ──▶ .chaos-kb/facts.rl      the original: facts, search words,
+                     │                                 things, links, earlier versions,
+                     │                                 full-text index
+                     └───────▶ Car.md, Health.md, …    a Markdown copy, written after
+                                                       every change
+```
 
 ## How it works
 
-```text
- your notes (Markdown, an Obsidian vault)
-        │  sync
-        ▼
- blocks ─ fingerprint (BLAKE3 of the words) ─▶ exact "is this known?"
-   │            └─▶ note hash ─▶ which notes changed since the last sync
-   │
-   └─ chunks (≤ 1200 chars, with "Title > Heading") ─▶ embeddings (Ollama) ─▶ index file (redb)
-                                                       "what do I know about it?", by meaning
-```
+- **Fact**: one entry, a full sentence that is clear on its own, under a topic such as `Health` or
+  `Car > Oil`.
+- **Search words**: 5 to 15 more words stored with a fact, for what someone would look for when
+  it matters. "Allergic to penicillin." gets `antibiotic medicine drug doctor prescription`. The
+  agent that stores the fact writes them.
+- **Things and links**: each fact names the things it is about, such as `Agreement: Gym` and
+  `Account: Nordbank account`, and the links it states between them, such as
+  `Gym PAID_FROM Nordbank account`. `things` gives an agent every link and fact of a thing, so it
+  can go from one to the next. Things and links live only in facts: they go when the last fact that
+  names them goes.
+- **The ontology** is the list of 10 kinds of things and 19 relations, with the kinds each relation
+  may join. What does not fit is refused with an error that says what does: a membership cannot be
+  `PAID_FROM` a company, one name cannot be an account in one fact and a company in another, and
+  one agreement is not paid from two accounts. `RELATED_TO` joins anything, so no fact is kept out.
+  The list is in `src/domain/ontology.rs`; `remember` describes all of it to the agent.
+- **Search** compares words, not meanings. The agent turns your question into words the fact may
+  contain, and Relate ranks the facts that hold any of them, in their text, topic, search words or
+  earlier versions. English word forms match each other (`changing` finds `change`); `word*`
+  matches any ending. So the language knowledge sits in the agent you already use, not in a second
+  model on your machine.
+- **Earlier versions**: when a fact changes, the new text replaces the old one, and the old one is
+  kept with the date it ended. A search that hits the old text returns the current fact.
+- **Same words, one fact**: two texts are the same fact when their words are (a BLAKE3 hash of the
+  text without case, spacing, quotes, brackets and sentence punctuation). `Blood type: A+` and
+  `Blood type: A-` stay different.
 
-- **Block**: the smallest piece of knowledge. It is a paragraph, one list item, a table, a quote,
-  a code block, an HTML block, or the note's front matter. Headings are not blocks; they label
-  the blocks under them.
-- **Fingerprint**: a BLAKE3 hash of a block's words. Before hashing, chaos-kb removes the
-  Markdown syntax, keeps a link's label and its destination, and ignores case, spacing, sentence
-  punctuation, quotes and brackets. `Allergic to penicillin.` and `- **allergic** to PENICILLIN`
-  get the same fingerprint. Every other symbol counts, so `Blood type: A+` and `Blood type: A-`
-  stay two different facts, and so do `≤ 140` and `≥ 140`. A colon between digits counts too:
-  `1:5` is a ratio, `1.5` a number, while `1,5` and `1.5` are the same number.
-- **Note hash**: the fingerprints of a note in order, each labelled by its headings, hashed
-  together. `sync` compares each note's hash with the one the index holds, so it knows which
-  notes were added, changed or removed. Formatting-only edits, such as bold text or extra spaces,
-  keep every hash. A fact stored with the same words is found by looking up its fingerprint,
-  without an embedding call. Nothing is hashed above the notes: no tool needs one value for the
-  whole vault, and `sync --dry-run` already says what changed.
+## Decide what to keep
 
-  A hash cannot tell that *"how often do I change the oil?"* is about your note *"I change
-  the engine oil every 10 000 km"*: the words differ but the meaning is the same. Embeddings
-  handle that, so `check` falls back to them.
-- **Chunk**: consecutive blocks under one heading, packed up to 1200 characters, and embedded
-  together with a short context line (`Note title > Heading`). A chunk is embedded again only when
-  its text, its note's title or its headings change. The vectors of deleted text are dropped.
-- **Search**: the question is embedded and compared with every stored vector. The scan is exact,
-  with no approximation, because a personal vault is small enough for that.
-- **Passage id**: `note:first-last`, such as `Car.md:8-8`, names one chunk by its note and line
-  range. `topics` lists ids and `read` takes them back. A long block cut into several chunks
-  gives each piece the same id, and `read` returns all of them in reading order.
+Before calling `remember`, identify one confirmed statement that affects a future
+decision. For example, “Well, I think we might move the build. Anyway, for the
+Kite project, never deploy on Fridays unless the incident lead approves.”
+Keep **Kite deployments on Fridays require the incident lead's approval.**
+Drop the proposed move. A question or a guess alone produces no fact.
 
-## Install
+1. Choose the right instance. Search for the subject and the old value. Use
+   `check` for the exact current text and its metadata. Equivalent wording
+   usually needs no write.
+2. Keep the actor, condition, exceptions, time, units and exact identifiers.
+   Split independently changeable statements. Never shorten by cutting off a sentence.
+   Keep credentials and raw conversations out of the database.
+3. Reuse names and a topic. Add only useful search terms and links the source
+   supports. For a correction, pass the old text as `replaces` and restate all
+   current things and links. Inspect `dropped_links` and any warning.
+4. Verify with a question phrased differently. If two sources conflict and the
+   newer statement is ambiguous, leave both the current fact and its history intact.
 
-You need Rust 1.91 or later, and Ollama with the embedding model:
+These are instructions for the agent. The database checks structure and exact
+duplicates. It cannot establish truth or remove filler. `import` copies blocks
+of Markdown, including long tables. Use it only for reviewed notes.
+
+## Install and use
+
+You need Rust 1.99.
 
 ```sh
-ollama pull embeddinggemma
-cargo install --path v2          # installs the `chaos-kb` binary
-```
-
-## Use
-
-```sh
-export CHAOS_KB_VAULT=~/Knowledge     # any folder of .md files; open it in Obsidian if you like
-chaos-kb sync                         # run after you edit notes
-chaos-kb check "how often do I change the oil?"
-chaos-kb search "how should things be explained to me?"
-chaos-kb topics "book the car in for its next service"
-chaos-kb read Car.md:8-8
-chaos-kb remember "Blood type: A positive." --note Health --heading Blood
-chaos-kb forget "Blood type: A positive." --note Health
+cargo install --path .                # installs the `chaos-kb` binary, over a 2.x one
+mkdir -p ~/Facts                     # start with an empty folder
+export CHAOS_KB_VAULT=~/Facts
+chaos-kb import ~/Notes               # optional: take in a folder of Markdown notes
+chaos-kb remember "I change the engine oil every 10 000 km." \
+  --words "service garage maintenance motor interval" --about "Object: Car" --topic "Car > Oil"
+chaos-kb search "car service oil garage"
+chaos-kb things Car                   # its links and every fact about it
 chaos-kb dashboard                    # the web page: http://127.0.0.1:7341
 ```
 
-Every command prints JSON. These samples come from the benchmark vault described under
-[Speed](#speed). A `check` whose answer was found by meaning:
+The commands that work on facts print JSON. After a correction, `search` can return
 
 ```json
 {
-  "known": true,
-  "matches": [
+  "facts": [
     {
-      "lines": [8, 8],
-      "note": "Car.md",
-      "score": 0.583015501499176,
-      "section": "Maintenance > Oil"
+      "topic": "Car > Oil",
+      "text": "I change the engine oil every 15 000 km.",
+      "replaced": ["I change the engine oil every 10 000 km."]
     }
-  ],
-  "presence": "similar",
-  "score": 0.583015501499176
-}
-```
-
-The same note, asked in the same words (`"i change the ENGINE oil every 10 000 km"`), is found
-by its fingerprint. Nothing is embedded, so there is no score:
-
-```json
-{
-  "known": true,
-  "matches": [
-    { "lines": [8, 8], "note": "Car.md", "section": "Maintenance > Oil" }
-  ],
-  "presence": "exact"
-}
-```
-
-`presence` takes one of three values:
-
-- `exact`: every block of the query is stored with the same words, and `matches` lists every
-  place they appear.
-- `similar`: a passage is at least `min_score` similar.
-- `absent`: nothing comes close enough. `score` still shows the best similarity found.
-
-`search` returns a list of `hits`: the same places, each with its `score` and the passage `text`,
-so the agent can read the answer without opening the note. `search` always returns the best
-passages it has, even weak ones; raise `--min-score` to drop them.
-
-`topics` returns one line per passage, best first: its `id`, `section`, `score` and `gist`, the
-passage's first words (at most 100 characters). There is no text, so the list stays short.
-`chaos-kb topics "book the car in for its next service" --limit 3`:
-
-```json
-{
-  "topics": [
-    { "gist": "--- car: Toyota Corolla 2018 ---", "id": "Car.md:1-3", "score": 0.2798360586166382, "section": "" },
-    { "gist": "I change the engine oil every 10 000 km.", "id": "Car.md:8-8", "score": 0.2677106559276581, "section": "Maintenance > Oil" },
-    { "gist": "Driving licence category B since 2015.", "id": "Licences.md:3-3", "score": 0.13712896406650543, "section": "Licences" }
   ]
 }
 ```
-
-`read` returns the `passages` behind the ids, in the order asked for, with their full `text`. It
-embeds nothing. Ids the index no longer holds come back under `missing`: the note changed since
-`topics` listed them, so list the topics again. Over MCP the ids may also come as `id`, the name
-the topics rows give them, as one string or a list: an agent that calls `kb_read` without having
-loaded its schema guesses that name. `chaos-kb read Car.md:8-8 Gone.md:1-1`:
-
-```json
-{
-  "missing": ["Gone.md:1-1"],
-  "passages": [
-    { "id": "Car.md:8-8", "section": "Maintenance > Oil", "text": "I change the engine oil every 10 000 km." }
-  ]
-}
-```
-
-`sync` reports the notes it `added`, `changed` and `removed`, how many chunks the index holds, how
-many it `embedded`. `remember` reports whether it `stored` the fact, or where
-the same words already sit (`known_at`). `forget` reports where the blocks it `removed` sat,
-and the blocks of the text stored nowhere (`not_found`). Both re-sync the index
-before they answer. When the index cannot follow (Ollama is not running, say), they put the
-notes back and fail with an error that starts with `nothing was changed:`.
-
-The index lives at `<vault>/.chaos-kb/index.redb`. Obsidian ignores folders whose names start
-with a dot. Deleting the folder is safe, because `sync` rebuilds it from the notes. An index
-written by a chaos-kb build with a different table layout, older or newer, reads as empty, and
-the next `sync` rebuilds it. That re-embeds every note.
 
 ### From an agent (MCP)
 
-`chaos-kb mcp` serves the same eight tools over MCP (stdio, newline-delimited JSON-RPC 2.0). For
-Claude Code:
+`chaos-kb mcp` serves the tools over MCP (stdio, newline-delimited JSON-RPC 2.0). For Claude Code:
 
 ```sh
-claude mcp add chaos-kb -- chaos-kb --vault ~/Knowledge mcp
+claude mcp add chaos-kb -- chaos-kb --vault ~/Facts mcp
 ```
 
-Other clients take the same command and arguments in their MCP config. When it starts, the
-server also tells the agent how to use the eight tools together.
+Other clients take the same command and arguments in their MCP config. When it starts, the server
+tells the agent when to search, how to choose the words and how to store a correction.
 
 ### Several knowledge bases
 
-One chaos-kb can serve several vaults, such as your own and your company's. Name each one with
-`--vault NAME=PATH`:
+Name each one with `--vault NAME=PATH`, as often as you need:
 
 ```sh
-claude mcp add chaos-kb -- chaos-kb --vault personal=~/Knowledge --vault molecule=~/development/molecule/molecule/knowledge mcp
+claude mcp add chaos-kb -- chaos-kb --vault personal=~/Facts --vault work=~/work/facts mcp
 ```
 
-The first vault is the default; `--instance NAME` (or `CHAOS_KB_INSTANCE`) makes another one the
-default. A name holds only ASCII letters, digits, `_` and `-`. When the text before the first `=`
-is not a name, the whole value is a path, so `/a/b=c` stays a path. A bare path gets the name
-`default`, so a single `--vault ~/Knowledge` works as before. A path may start with `~/` after
-`NAME=` too. The shell leaves `~` alone there, so chaos-kb reads it as your home folder itself.
-
-- `instances` lists each instance's `name`, `vault` folder and `index` file, with
-  `"default": true` on the default one. It opens nothing, so it works while Ollama is down.
-- Every other tool takes `instance`, which picks the knowledge base for that one call. On the
-  command line, the global `--instance` does the same: `chaos-kb --instance molecule check "…"`.
-- With more than one instance, every report names the one that answered or was written to, as
-  `"instance": "molecule"`. With one instance, reports carry no `instance`, as in the samples
-  above.
-- Each instance keeps its own index at `<vault>/.chaos-kb/index.redb`, so `--index` works only
-  with a single vault. `CHAOS_KB_VAULT` takes one value, in either form.
+The first is the default; `--instance NAME` (or `CHAOS_KB_INSTANCE`) makes another one the
+default. Every tool but `instances` takes `instance` for one call, and with several knowledge
+bases every report names the one that answered. A name holds only ASCII letters, digits, `_` and
+`-`; when the text before the first `=` is not a name, the whole value is a path. A path may start
+with `~/` after `NAME=` too. `CHAOS_KB_VAULT` takes one value, in either form.
 
 ### Dashboard
 
 `chaos-kb dashboard` serves one web page on this machine only, at `http://127.0.0.1:7341`
-(`--port` picks another port). Open it in a browser to see what the knowledge base holds and to
-change it:
+(`--port` picks another port). It shows every fact by topic with its search words, things, links,
+date and earlier versions, all things by kind, and how many facts lack words or things. You can add, change and remove
+facts and try a search as an agent would. Changes made by agents show up within four seconds.
 
-- **Notes.** Every note with its hash and its state: *in the index*, *changed* (edited since the
-  last sync), *new* (never synced) or *deleted* (gone from disk, still in the index). The bar at
-  the top says whether the index holds every note as it is on disk. Open a note to see its
-  blocks: each block's section, lines, words and fingerprint, and whether the index holds it.
-  Hashes are shown whole; click one to copy it.
-- **Add, replace, remove.** *Add a fact* runs `remember`. *Remove* runs `forget` for that fact's
-  words in its note. *Replace* stores the new text under the same heading with `remember`, then
-  forgets the old text, so a refused new text leaves the old fact in place. Every change syncs
-  the index, and the notes it changed light up. *Activity* lists each change with the notes it
-  changed.
-- **Edits made elsewhere**, in Obsidian or any editor, show up within four seconds as *changed* or
-  *new*. While "Sync edits made outside the dashboard" is ticked (the default), the page syncs
-  them on its own; untick it to sync with the button instead. After a failed automatic sync
-  (Ollama not running, say), the page waits until the notes change again.
-- **Try a question** runs `check` and `topics`, as an agent would, and points at the facts they
-  found.
-- **Several knowledge bases.** With more than one `--vault`, a switch in the header lists them by
-  name. The page starts on the default one; choosing another shows its notes, and every change
-  and question after that goes to that one. *Activity* names the knowledge base of each change.
-  With one vault there is no switch.
+The page calls the same tools as an agent, with `POST /api/tools/kb_<tool>`. The server answers
+only requests addressed to `127.0.0.1:<port>` or `localhost:<port>`, and its tools refuse posts
+from any other web page, so a site open in the same browser can neither read nor change your
+facts. The page loads nothing from the internet.
 
-The page calls the same tools as an agent with `POST /api/tools/kb_<tool>`, the arguments as a
-JSON object read by the same command-line definition, `instance` among them. It reads what a
-knowledge base holds from `GET /api/overview?instance=NAME`. So the CLI, agents and the dashboard
-share the same knowledge bases and take the same locks. The server answers only requests addressed to
-`127.0.0.1:<port>` or `localhost:<port>`, and its tools refuse posts from any other web page, so a
-site open in the same browser can neither read nor change your notes. The page loads nothing from
-the internet.
+### Taking in Markdown notes
+
+`chaos-kb import FOLDER` reads a folder of notes and never writes to it. Each top-level list item,
+paragraph, table, quote or code block becomes one fact, under the topic its file and headings name:
+`Car.md`, heading `Oil`, gives `Car > Oil`. An ordered list stays one fact, and so does a paragraph
+that ends with `:` together with the list after it. Hidden files, links and HTML comments are left
+out; files whose path cannot be a topic are listed as `skipped_files`.
+
+The same folder can be imported again to take in what was added to it. What is stored already stays
+as it is, and a text that a newer version replaced does not come back. A text that you removed with
+`forget` does: nothing of it is kept, so chaos-kb cannot know it.
+
+A folder of chaos-kb 2 (it holds `.chaos-kb/index.redb`) is taken in the same way, into a new
+folder. As a knowledge base of its own it is refused, so an app with old settings gets an error and
+not an empty knowledge base.
+
+Imported facts have no search words and no things, so plain searches miss more of them. `topics`
+shows how many there are. Ask your agent to `read` each topic and `remember` its facts again with
+words, things and links: the fact stays, and gains them. Then have it look through `things` and
+join what was stored under two names with `rename`.
 
 ## Tools
 
@@ -254,210 +162,163 @@ This reference is generated from the command-line definition. `cargo test` fails
 of date.
 
 <!-- tools:start -->
-### `kb_sync` · `chaos-kb sync`
+### `kb_search` · `chaos-kb search`
 
-Bring the index up to date with the vault: compare each note's hash with the stored one, embed only new or edited passages, drop deleted ones. Run after editing notes
+Find facts by words, best match first, at most 20: each with its topic, its text and, when it changed, what it said before. Any of the words may match, in the fact, its topic, its search words or an earlier version. The fact that matters is often not among the first ten: read them all
 
-| arg | type | default | description |
-|---|---|---|---|
-| `dry_run` | boolean | `false` | Report what would change without embedding or writing anything |
-| `instance` | string |  | Knowledge base to use, by name; without it, the default. `instances` lists the names and marks the default |
+| arg | type | description |
+|---|---|---|
+| `words` (required) | string | Words the fact may contain, not the question: for "Who covers the car if I crash?" pass `car vehicle insurance insurer insured policy accident cover`. `word*` matches any ending |
+| `instance` | string | Knowledge base to use, by name; without it, the default. `instances` lists the names and marks the default |
 
 ### `kb_remember` · `chaos-kb remember`
 
-Store one fact in the vault as Markdown and index it. Skipped when the same words are already stored anywhere in the vault. When the index cannot take it (the embedder is down, say), the note is put back and the error starts with `nothing was changed`
+Store one confirmed, durable fact per call. Skip guesses, possible plans, progress reports and chatter even in a mixed message. If nothing qualifies, do not call this tool. The same words are stored once (case, spacing and punctuation aside): `stored` is then false, and the stored fact gains the search words, things and links it lacked. `new_things` are the ones no fact named before: when `similar` shows the same thing under another name, make the two one with rename. `dropped_links` are links of the replaced version that the new one does not state: when one still holds, store the same text again with it. An error means nothing was changed
 
-| arg | type | default | description |
-|---|---|---|---|
-| `text` (required) | string |  | The fact, in plain words or Markdown. One fact per call |
-| `heading` | string |  | Section heading inside the note (added when missing) |
-| `instance` | string |  | Knowledge base to use, by name; without it, the default. `instances` lists the names and marks the default |
-| `note` | string | `Inbox.md` | Note to append to, relative to the vault (`.md` optional) |
+| arg | type | description |
+|---|---|---|
+| `about` (required) | list of strings | What the fact is about: each thing as `Kind: Name`, such as `Agreement: Gym` or `Account: Nordbank account`, or by its name alone when it is stored already. Give every person, company, contract, device, project or place in the fact, under the name the facts use. `Person: I` is the user: enough alone when the fact names nothing else. The kinds are `Person` (a human, a pet or an AI persona), `Organization` (a company, authority, school, bank or team), `Project` (work with a goal: a product, a repository, a move, a trip), `Object` (a physical thing: a car, a phone, a server, a medicine), `Account` (a bank account, card, login or wallet), `Agreement` (what binds two sides or is paid regularly: a contract, insurance, subscription, membership, loan, fee or tax), `Service` (software or a website: an app, API, tool, operating system, programming language or domain), `Place` (a country, city, address or room), `Document` (a file, letter, certificate, licence or page), `Concept` (anything else: a skill, illness, habit, rule or topic) |
+| `text` (required) | string | One short, standalone fact. Preserve scope, exceptions, negation, dates, units and exact identifiers. Omit filler, speculation, secrets, transcripts and logs |
+| `words` (required) | string | 5 to 15 words that are not in the text but that someone would search for when the fact matters: synonyms, the general term, and the tasks it should change (for "Allergic to penicillin.": `antibiotic medicine drug doctor prescription infection allergy`). In English, and also in the language of the fact |
+| `instance` | string | Knowledge base to use, by name; without it, the default. `instances` lists the names and marks the default |
+| `links` | list of strings | How the fact says its things relate, each as `Name RELATION Name`, such as `Gym PAID_FROM Nordbank account`. Only what this fact says and what holds now. The relations, with the kinds they join, are `FAMILY_OF` (Person → Person), `WORKS_AT` (Person → Organization/Project, now), `WAS_AT` (Person → Organization/Project, a past job or a school), `PROVIDED_BY` (Object/Account/Agreement/Service/Document → Person/Organization), `PAID_FROM` (Agreement → Account), `PAID_INTO` (Agreement → Account), `RUNS_ON` (Project/Service → Object/Service), `CONNECTED_TO` (Object/Account/Service → Object/Account/Service), `OWNS` (Person/Organization → Object/Account/Organization/Project/Service/Place/Person, a Person only when it is a pet), `HAS` (Person/Organization/Project/Object/Place → Agreement/Document/Concept), `USES` (Person/Organization/Project/Service/Object → Project/Object/Account/Service/Document/Concept), `RESPONSIBLE_FOR` (Person/Organization → anything), `COVERS` (Agreement → anything), `APPLIES_TO` (Agreement/Document/Concept → anything), `LOCATED_IN` (anything → Place/Object/Service), `PART_OF` (anything → anything), `DEPENDS_ON` (anything → anything), `REPLACES` (anything → anything), `RELATED_TO` (anything → anything, when no other fits) |
+| `replaces` | string | The stored text that this fact makes wrong, in its stored words. It is kept as an earlier version. Given the fact's own text, this sets its topic, things and links anew, for example to take a wrong link back; `check` shows the ones it has. Its search words stay when `words` is empty |
+| `topic` | string | Where it belongs, as `Topic` or `Topic > Section`, such as `Health` or `Car > Oil`. Use one that `topics` lists when it fits. Without it: the replaced fact's topic, else `Inbox` |
 
 ### `kb_forget` · `chaos-kb forget`
 
-Take a fact out of the vault and the index: every block with the same words, compared as fingerprints (case, spacing and punctuation aside), never a passage that only means the same. Reports where the removed blocks sat; nothing is removed when no block has these words. When the index cannot follow (the embedder is down, say), the notes are put back and the error starts with `nothing was changed`
+Remove a fact for good, with its earlier versions, or one earlier version of a fact. Only a text with the same words goes (case, spacing and punctuation aside); `removed` is empty when there is none. To correct a fact, use remember with `replaces` instead
 
-| arg | type | default | description |
-|---|---|---|---|
-| `text` (required) | string |  | The fact in its stored words, as `read` or `search` return them. Each block of it is removed wherever it is stored |
-| `instance` | string |  | Knowledge base to use, by name; without it, the default. `instances` lists the names and marks the default |
-| `note` | string |  | Only remove it from this note (relative to the vault, `.md` optional) |
+| arg | type | description |
+|---|---|---|
+| `text` (required) | string | The fact in its stored words, as `search` or `read` return it |
+| `instance` | string | Knowledge base to use, by name; without it, the default. `instances` lists the names and marks the default |
 
 ### `kb_check` · `chaos-kb check`
 
-Is this already in the knowledge base? Exact words are answered from the stored block fingerprints without embedding; otherwise the nearest passages by cosine similarity decide. Returns where the knowledge sits
+Is this very fact stored? `known` is true only for the same words (case, spacing and punctuation aside), and `fact` is then all that is stored with it, also its things and links. Otherwise `facts` holds the stored facts that share the most words: read them, one may say the same, or the opposite
 
-| arg | type | default | description |
-|---|---|---|---|
-| `query` (required) | string |  | A fact, topic or question |
-| `instance` | string |  | Knowledge base to use, by name; without it, the default. `instances` lists the names and marks the default |
-| `min_score` | number | `0.38` | Similarity from which a passage counts as covering the query |
+| arg | type | description |
+|---|---|---|
+| `text` (required) | string | The fact |
+| `instance` | string | Knowledge base to use, by name; without it, the default. `instances` lists the names and marks the default |
 
-### `kb_search` · `chaos-kb search`
+### `kb_things` · `chaos-kb things`
 
-Passages most similar to a question, best first, with note, section, line range and text
+Follow how things relate. With names: each thing's links to other things, such as `Gym PAID_FROM Nordbank account`, and every fact about it or that names it. Use it when a task needs everything about a person, contract, device or project, or what depends on it, and call it again with the names in the links. Without names: the names of all things, by kind
 
-| arg | type | default | description |
-|---|---|---|---|
-| `query` (required) | string |  | A question or topic |
-| `instance` | string |  | Knowledge base to use, by name; without it, the default. `instances` lists the names and marks the default |
-| `limit` | integer ≥ 0 | `5` | Maximum passages returned |
-| `min_score` | number | `0.0` | Drop passages below this similarity |
+| arg | type | description |
+|---|---|---|
+| `instance` | string | Knowledge base to use, by name; without it, the default. `instances` lists the names and marks the default |
+| `names`, or `name` | list of strings | Names of things, like `Nordbank account`. Pass several at once |
+
+### `kb_rename` · `chaos-kb rename`
+
+Give a thing another name or kind, in every fact about it; the texts of the facts stay. When another thing has that name already, the two become one (`merged`). An error means nothing was changed
+
+| arg | type | description |
+|---|---|---|
+| `name` (required) | string | The thing's stored name |
+| `to` (required) | string | Its new name, or `Kind: Name` to change the kind too |
+| `instance` | string | Knowledge base to use, by name; without it, the default. `instances` lists the names and marks the default |
 
 ### `kb_topics` · `chaos-kb topics`
 
-What the knowledge base holds near a task, as a short list: one line per passage (id, section, similarity, first words), best first, without the text. Keep the ids that would change how the task is done and fetch them with `read`; when none would, the knowledge base has nothing for this task
+The table of contents: every topic with its number of facts, and how many of those were stored without search words or without things
 
-| arg | type | default | description |
-|---|---|---|---|
-| `task` (required) | string |  | The task or request, in the user's words |
-| `instance` | string |  | Knowledge base to use, by name; without it, the default. `instances` lists the names and marks the default |
-| `limit` | integer ≥ 0 | `8` | Maximum passages listed |
+| arg | type | description |
+|---|---|---|
+| `instance` | string | Knowledge base to use, by name; without it, the default. `instances` lists the names and marks the default |
 
 ### `kb_read` · `chaos-kb read`
 
-The passages behind ids from `topics`, with their text, in the order given. Embeds nothing. Ids the index no longer holds come back as `missing` (the note changed: list the topics again)
+Every fact of the topics given and of the topics below them, with what it said before. For a task that touches a whole topic; to find single facts, use search
 
-| arg | type | default | description |
-|---|---|---|---|
-| `ids` (required), or `id` | list of strings |  | Passage ids from `topics` (`note:first-last`, like `Car.md:8-8`) |
-| `instance` | string |  | Knowledge base to use, by name; without it, the default. `instances` lists the names and marks the default |
+| arg | type | description |
+|---|---|---|
+| `topics` (required), or `topic` | list of strings | Topics as `topics` lists them, like `Car` or `Car > Oil` |
+| `instance` | string | Knowledge base to use, by name; without it, the default. `instances` lists the names and marks the default |
 
 ### `kb_instances` · `chaos-kb instances`
 
-The configured knowledge bases: each one's name, vault folder and index file, with `"default": true` on the one a call uses when it names no `instance`. Opens nothing, so it works while the embedder is down
+The configured knowledge bases: each one's name and folder, with `"default": true` on the one a call uses when it names no `instance`. Opens nothing
 
 ### Settings
 
 | flag | env var | default | description |
 |---|---|---|---|
-| `--vault` | `CHAOS_KB_VAULT` |  | Folder of Markdown notes (an Obsidian vault), as PATH or NAME=PATH. Repeat it to serve several knowledge bases. A bare PATH gets the name `default`. Calls use the first vault unless `--instance` names another |
+| `--vault` | `CHAOS_KB_VAULT` |  | Folder of the knowledge base, as PATH or NAME=PATH. It holds the database, in `.chaos-kb`, and its Markdown copy. Repeat it to serve several knowledge bases. A bare PATH gets the name `default`. Calls use the first one unless `--instance` names another |
 | `--instance` | `CHAOS_KB_INSTANCE` |  | Knowledge base to use, by name; without it, the default. `instances` lists the names and marks the default |
-| `--index` | `CHAOS_KB_INDEX` |  | Index file, with a single `--vault` only [default: &lt;vault>/.chaos-kb/index.redb] |
-| `--embed-url` | `CHAOS_KB_EMBED_URL` | `http://localhost:11434/v1` | OpenAI-compatible embeddings base URL (Ollama, OpenRouter, OpenAI) |
-| `--embed-model` | `CHAOS_KB_EMBED_MODEL` | `embeddinggemma` | Embedding model |
-
-The embeddings API key, when the endpoint needs one, is read only from the `CHAOS_KB_EMBED_API_KEY` environment variable, never from a flag. It is sent only over `https://`, or over plain `http://` to this machine (`localhost`, `127.0.0.0/8`, `::1`).
 <!-- tools:end -->
-
-## How `check` decides
-
-1. **Same words**: if every block of the query, compared word for word, equals a stored block,
-   the answer is `exact`. For example, `allergic to PENICILLIN` matches the block
-   `Allergic to penicillin.` No embedding is needed, so this works even before the embedding
-   model is running.
-2. **Same meaning**: otherwise the query is embedded, and the best of the nearest passages
-   decides. A score of at least `min_score` means `similar`; anything lower means `absent`.
-
-The default `min_score` is calibrated for `embeddinggemma` on the example vault in
-`tests/e2e.rs`:
-
-| questions | cosine score |
-|---|---|
-| answered by the vault (8, including one in Russian) | 0.42 to 0.62 |
-| near misses on the same topics ("do I have a pilot licence?") | 0.09 to 0.35 |
-| unrelated ("what is the name of my dog?") | 0.13 to 0.18 |
-
-The gap between answered questions and near misses is narrow, so treat `similar` as "probably
-known, read it", and treat `absent` with a score close to the line as "search before you ask".
-A different embedding model needs its own `--min-score`.
-
-## How `topics` and `read` work together
-
-An agent about to do a task for you should know what your notes say that changes the result,
-and nothing else: every unneeded passage costs tokens and can mislead. Asking "is there anything
-relevant?" with a score cut-off does not work. In the end-to-end test (`tests/e2e.rs`) the right
-note came first for each of four tasks, yet every relevant passage scored between 0.15 and 0.36,
-below `check`'s 0.38 line, and for "Explain to me how a database index works." the right note
-(*"I want a concrete example first"*) scored 0.151 against 0.094 for the next, unrelated one.
-Requests phrased as tasks score lower than questions, so no fixed number separates what matters
-from what does not.
-
-So the work is split in two steps:
-
-1. `topics` ranks the passages near the task and returns one line each (id, section, score,
-   first words). The ranking is good; the judgment is left to the caller.
-2. The caller, usually a small, fast model acting as a searcher, keeps the ids that would change
-   how the task is done, possibly none, and fetches only those with `read`.
-
-What reaches the main agent is then the few passages that matter, as plain text it can put in
-front of the task. `read` looks the ids up in the index, so it embeds nothing and works even
-while the embedding model is down.
-
-## Speed
-
-These timings were measured with the release build on an Apple M4, using Ollama 0.24 and
-`embeddinggemma` on a vault of 503 notes (1004 chunks). Each time covers the whole process run:
-
-| command | time |
-|---|---|
-| first `sync` (embeds all 1004 chunks) | 12.6 s |
-| `sync` with nothing changed | 0.09 s |
-| `sync` after editing one note (one chunk embedded) | 0.14 s |
-| `check`, same words (no embedding) | 0.04 s |
-| `check`, by meaning (one embedding call) | 0.14 s |
-| `search` | 0.09 s |
-| `topics` (one embedding call) | 0.10 s |
-| `read` (no embedding) | 0.03 s |
-
-A fresh index file for that vault is 8.4 MB. The file does not shrink when text is deleted:
-redb reuses the freed space for later writes instead.
-
-There is no Bloom filter, because it would save nothing. A Bloom filter quickly answers "these
-words are certainly not stored", which only speeds up the lookup. Here the lookup is not the slow
-part: a same-words `check` takes 0.04 s on a one-note vault and on the 503-note vault alike. And
-"not stored word for word" still has to be checked by meaning, which needs the embedding call
-either way.
 
 ## Your data
 
-- **The notes are the only copy of your knowledge.** chaos-kb writes to your notes only when you
-  call `remember` or `forget` (from the CLI, an agent or the dashboard). `sync`, `check`,
-  `search`, `topics` and `read` only read them.
-- **How `remember` writes**: with a heading, the fact goes right under that heading's own text,
-  before any subheading, so it reads under exactly that heading. Headings are compared like
-  fingerprints, so `--heading oil` finds `## Oil:`. A missing heading is added at
-  the end of the note. The note is written through a temporary file and a rename, so it is never
-  half-written, and it keeps its file permissions. Existing text is never changed.
-- **How `forget` removes**: it looks the text up by fingerprint, as `remember` does, so only
-  blocks with the same words go, never a passage that only means the same. With `--note`, only
-  that note is touched. A removed block takes its whole lines with it, and one blank line, so its
-  neighbours keep a single blank line between them. Headings stay, even when their last fact is
-  gone. The note is rewritten through a temporary file and a rename, and keeps its permissions.
-  `forget` refuses, changing nothing, when the note changed since it was read, or when the rest of
-  the note would read differently without the block (an indented paragraph that would join the
-  list item above it, for example).
-- **A failed sync puts the notes back.** `remember` and `forget` write the note first, then sync
-  the index. When that sync fails (Ollama not running, a missing model), each note is put back
-  byte for byte, and a note or folder the call created is removed again, so the vault and the
-  index still agree. The error starts with `nothing was changed:` and gives the cause. A note
-  edited by someone else in the meantime is left as it is, and the error names it instead.
-- **What `remember` refuses**: writing outside the vault or through a symlinked folder or note,
-  changing a read-only note or one that is not valid UTF-8, and text that would change how the
-  rest of the note reads (an unclosed code fence or HTML comment, or a heading that would take
-  in the sections after it). A refused call changes no note.
-- **Several processes take turns.** CLI commands, a running MCP server and the dashboard can work
-  on the same vault: each index operation holds `<index>.lock`, and appends and removals hold
-  `<vault>/.chaos-kb/append.lock`. When another process changed the index during a `sync`, the
-  `sync` starts over, with at most three attempts in all.
-- **Skipped when reading**: hidden files and folders (such as `.obsidian`), symlinks, files that
-  are not Markdown (`.md`), and notes whose path contains `:`, `\` or a control character,
-  begins with a space, or is not valid UTF-8. Every note is read whole,
-  whatever its size; invalid UTF-8 inside a note is replaced, not fatal.
-- **Embeddings are local by default** (Ollama on `localhost`). If you point `--embed-url` at a
-  cloud API, your note text is sent there to be embedded. The API key is read only from
-  `CHAOS_KB_EMBED_API_KEY` and is never printed. Proxy settings from the environment
-  (`ALL_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`) are used for remote embedders only, never for `localhost`.
-- **Changing the embedding model** re-embeds everything on the next `sync`, because vectors from
-  different models cannot be compared. Until then, `check` still answers `exact` matches and
-  `read` still returns passages, while `check` by meaning, `search` and `topics` ask you to run
-  `sync`.
+- **The database is the original**: `<folder>/.chaos-kb/facts.rl`, one file. Everything stays on
+  your machine; chaos-kb opens no connection to anywhere.
+- **The Markdown copy** is written after every change, next to the database: one page per topic,
+  readable in Obsidian or any editor, with each fact's search words, things and links in comments.
+  Changes made in these pages are overwritten. The copy holds the current facts, not dates and
+  earlier versions. chaos-kb only rewrites or deletes pages that start with its own mark, so a
+  note of yours in the same folder is safe; when a topic needs its place, the report carries a
+  `warning`.
+- **A lost or broken database** is made again from the copy: move `facts.rl` away, then run
+  `chaos-kb import <folder>` on the knowledge base's own folder. While the database is missing and
+  its copy is there, every other command refuses to work, so that nothing overwrites the copy.
+- **A change is made whole or not at all.** Each one writes a new database file, which then takes
+  the old one's place in one step. So nothing of a forgotten fact stays in the folder. An error
+  means nothing was changed. When only the Markdown copy could not be written, the report says so
+  as `warning`, and the next change writes it again.
+- **Many sessions at once** share one knowledge base without a server: each call opens the file
+  and closes it. Writers take turns through `.chaos-kb/lock`; readers never wait for them.
+
+## How well it finds
+
+Measured on 714 invented facts with search words, 34 questions that have an answer, words chosen by
+an agent (Claude Sonnet) that had seen neither the facts nor the answers:
+
+| facts returned | questions whose facts are all among them |
+|---|---|
+| 5 | 28 of 34 |
+| 10 | 29 of 34 |
+| 20, what `search` returns | 33 of 34 |
+
+The number is fixed. When agents could choose it, they asked for 5 to 10 facts and missed ones that
+stood further down.
+
+The table is for one search per question. An agent searches again when it finds nothing: a second agent, with
+only the help text, answered 52 of 52 questions on this base, 8 of them with "not stored".
+
+Twenty facts are about 2,500 characters. The set is small and invented, so a difference of one or
+two questions means nothing. On it, these changes were tried and did not help: merging in a second
+ranking by word pieces, weighting rare words more than Relate does, and adding facts that share a
+name with the first hits.
+
+With real notes (314 facts) and one Claude Code session per request, 2.2.0 scored 96 and this
+version scored 98 out of 102 needed points.
+
+Things and links were measured on the same facts, with 14 questions that need several linked facts,
+asked twice: 118 of 120 points with them and 119 without, 69 and 67 calls, 395,174 and 415,956
+characters to read. These results show no clear gain in answer quality.
+The rules also affect writes. In a test with six messages about invented facts, the rules
+stopped wrong kinds and wrong links, and agents (Claude Sonnet and Haiku) corrected them from the
+error text. Both then answered "what must I move if I close the account" and "what stops when the
+NAS is off" right, the second over two links. Haiku left one wrong link: the rules see only whether
+a link is allowed, not whether it is true.
+
+## Speed
+
+The release build on an Apple M4, medians over MCP, with invented facts that have things and links:
+
+| | 714 facts | 4,998 facts |
+|---|---|---|
+| `search` | 11 ms | 65 ms |
+| `things` with names | 14 ms | 98 ms |
+| `remember`, with the Markdown copy | 96 ms | 402 ms |
+| size of the database | 1.1 MB | 7.4 MB |
+
+The program is 22 MB. The time to write grows with the number of facts, because each change writes
+the whole file.
 
 ## Development
 
 Rules for changing the code, and the commands that validate it, are in [AGENTS.md](AGENTS.md).
-A visual tutorial, one page per feature, is in [site/](site/index.html); `cargo test --test
-site` fails when it falls out of step with the code. The end-to-end tests in `tests/e2e.rs` run
-the real vault, index and Ollama: they skip when nothing listens on `localhost:11434`, and fail
-when Ollama runs without `embeddinggemma`.

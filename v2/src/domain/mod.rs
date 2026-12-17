@@ -1,10 +1,8 @@
-//! Pure rules: no I/O, nothing from the other layers.
+//! The rules: what a fact, a topic and a thing are, how things may be linked,
+//! and how words are compared.
 
-pub mod changes;
-pub mod chunk;
-pub mod hash;
-pub mod note;
-pub mod path;
-pub mod presence;
+pub mod fact;
+pub mod graph;
+pub mod ontology;
 pub mod text;
-pub mod vector;
+pub mod topic;

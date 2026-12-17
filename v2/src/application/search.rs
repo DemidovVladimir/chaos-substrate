@@ -1,81 +1,76 @@
-//! `search`: the passages most similar to a question, with their text.
+//! `search`: the facts that hold any of the caller's words, best match first.
 
-use super::{Kb, nonblank};
-use crate::domain::note::Location;
-use anyhow::Result;
+use super::Kb;
+use crate::domain::fact::Row;
+use crate::domain::text;
+use anyhow::{Result, ensure};
 use serde::Serialize;
+
+/// Most facts a search returns. In the test with 714 facts (README, "How well
+/// it finds"), the first 10 held the answer to 29 of 34 questions and the
+/// first 20 to 33. The caller cannot change it: agents that could asked for 5
+/// to 10 facts, and the ones they needed stood at place 7 to 15.
+const FACTS: usize = 20;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SearchReport {
-    pub hits: Vec<Found>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Found {
-    #[serde(flatten)]
-    pub at: Location,
-    pub score: f32,
-    pub text: String,
+    pub facts: Vec<Row>,
 }
 
 impl Kb<'_> {
-    /// Up to `limit` passages with similarity at least `min_score`, best first.
-    pub fn search(&self, query: &str, limit: usize, min_score: f32) -> Result<SearchReport> {
-        let query = nonblank(query, "query")?;
-        self.ready()?;
-        let hits = self
-            .similar(query, limit)?
-            .into_iter()
-            .filter(|h| h.score >= min_score)
-            .map(|h| Found {
-                at: h.chunk.at,
-                score: h.score,
-                text: h.chunk.text,
-            })
-            .collect();
-        Ok(SearchReport { hits })
+    pub fn search(&self, words: &str) -> Result<SearchReport> {
+        let terms = text::terms(words);
+        ensure!(!terms.is_empty(), "the search has no words");
+        let facts = self.facts.search(&terms, FACTS)?;
+        Ok(SearchReport { facts })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::testing::{World, sample_notes};
+    use super::super::remember::New;
+    use super::super::testing::Memory;
+    use super::*;
 
     #[test]
-    fn hits_come_best_first_with_text_and_place() {
-        let world = World::synced();
-        let report = world.kb().search("engine oil", 5, 0.0).unwrap();
-        assert_eq!(report.hits.len(), 4, "every chunk, ranked");
-        let top = &report.hits[0];
-        assert_eq!(top.at.note.as_str(), "Car/Maintenance.md");
-        assert_eq!(top.at.section, "Oil");
-        assert_eq!(top.text, "I change the engine oil every 10000 km.");
-        assert!(report.hits.windows(2).all(|w| w[0].score >= w[1].score));
+    fn the_best_match_comes_first() {
+        let memory = Memory::sample();
+        let found = |words| memory.kb().search(words).unwrap().facts;
+        let hits = found("penicillin, antibiotic OR engine");
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].text, "Allergic to penicillin.");
+        assert!(found("zebra").is_empty());
+        assert!(memory.kb().search(" ?! ").is_err());
     }
 
     #[test]
-    fn limit_and_min_score_trim_the_list() {
-        let world = World::synced();
-        assert_eq!(
-            world.kb().search("engine oil", 2, 0.0).unwrap().hits.len(),
-            2
-        );
-        let strict = world.kb().search("engine oil", 5, 0.5).unwrap();
-        assert_eq!(strict.hits.len(), 1);
-        assert!(
-            world
-                .kb()
-                .search("engine oil", 0, 0.0)
-                .unwrap()
-                .hits
-                .is_empty()
-        );
+    fn a_search_returns_at_most_twenty_facts() {
+        let memory = Memory::sample();
+        for n in 0..FACTS + 5 {
+            let text = format!("Shelf {n} holds books.");
+            let new = New {
+                text: &text,
+                words: "library",
+                ..New::default()
+            };
+            memory.kb().remember(&new).unwrap();
+        }
+        assert_eq!(memory.kb().search("library").unwrap().facts.len(), FACTS);
     }
 
     #[test]
-    fn needs_a_synced_index_and_a_query() {
-        let fresh = World::new(sample_notes());
-        assert!(fresh.kb().search("oil", 5, 0.0).is_err());
-        assert!(World::synced().kb().search(" ", 5, 0.0).is_err());
+    fn an_old_version_leads_to_the_current_fact() {
+        let memory = Memory::sample();
+        memory
+            .kb()
+            .remember(&New {
+                text: "Summer tyres stay on all year.",
+                replaces: Some("Winter tyres go on in November."),
+                ..New::default()
+            })
+            .unwrap();
+        let hits = memory.kb().search("november").unwrap().facts;
+        assert_eq!(hits[0].text, "Summer tyres stay on all year.");
+        assert_eq!(hits[0].replaced, ["Winter tyres go on in November."]);
     }
 }
