@@ -125,7 +125,37 @@ bases every report names the one that answered. A name holds only ASCII letters,
 `-`; when the text before the first `=` is not a name, the whole value is a path. A path may start
 with `~/` after `NAME=` too. `CHAOS_KB_VAULT` takes one value, in either form.
 
-### Dashboard
+### MCP over local HTTP
+
+Clients that need Streamable HTTP can use `mcp-http`. It serves the same nine tools
+from one vault named `personal`, binds to IPv4 loopback, and answers JSON RPC at
+`/mcp`. The supported [MCP transports][http-spec] are 2025-11-25 and 2025-06-18.
+Use `POST` with `Content-Type: application/json` and
+`Accept: application/json, text/event-stream`. After initialization send the selected
+`MCP-Protocol-Version` with every request. The server responds with JSON and accepts
+notifications with HTTP 202. It returns 405 to an authenticated SSE GET.
+
+Make a different 32-byte random token for each connector. For example, generate a
+64-character secret using `openssl rand -hex 32`. Set the connector's
+`Authorization` request header to `Bearer <secret>`. Hash the exact 64 characters
+with BLAKE3. For example, pass them without a trailing newline to `b3sum --no-names`.
+Put only the hashes, one per line, in a private file outside the vault.
+
+```sh
+chaos-kb --vault "personal=$HOME/Facts" mcp-http --tokens "$HOME/.chaos-kb-http-tokens"
+```
+
+The local URL is `http://127.0.0.1:7342/mcp`. Replace the hash file atomically to
+add a connector or revoke its token. The server checks that file for every request.
+Only the local authority is accepted in `Host`. When using a separate HTTPS tunnel,
+configure it to send the local authority, such as `127.0.0.1:7342`. Validate the
+connector against an isolated test vault before using live data. See the
+[Claude connector setup][claude-connector].
+
+[http-spec]: https://modelcontextprotocol.io/specification/2025-11-25/basic/transports
+[claude-connector]: https://claude.com/docs/connectors/custom/add-unlisted
+
+## Dashboard
 
 `chaos-kb dashboard` serves one web page on this machine only, at `http://127.0.0.1:7341`
 (`--port` picks another port). It shows every fact by topic with its search words, things, links,

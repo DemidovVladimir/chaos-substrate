@@ -49,6 +49,9 @@ pub struct Request {
     pub host: Option<String>,
     pub origin: Option<String>,
     pub content_type: Option<String>,
+    pub accept: Option<String>,
+    pub protocol_version: Option<String>,
+    pub bearer_hash: Option<blake3::Hash>,
     pub body: Vec<u8>,
 }
 
@@ -198,7 +201,7 @@ fn outcome(report: Result<Value>) -> Response {
 }
 
 /// `{"error": message}` with `status`.
-fn failure(status: u16, message: &str) -> Response {
+pub(super) fn failure(status: u16, message: &str) -> Response {
     Response {
         status,
         content_type: "application/json",
@@ -209,7 +212,7 @@ fn failure(status: u16, message: &str) -> Response {
 /// Read one HTTP/1.1 request: the head up to [`MAX_HEAD`], then a body of
 /// its `Content-Length` up to [`MAX_BODY`]. A request that cannot be served
 /// comes back as the response that says why.
-fn read_request(stream: &mut impl Read) -> Result<Request, Response> {
+pub(super) fn read_request(stream: &mut impl Read) -> Result<Request, Response> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
     let (mut request, head, length) = loop {
@@ -223,12 +226,12 @@ fn read_request(stream: &mut impl Read) -> Result<Request, Response> {
         let mut headers = [httparse::EMPTY_HEADER; 64];
         let mut parsed = httparse::Request::new(&mut headers);
         match parsed.parse(&buf) {
-            Ok(httparse::Status::Complete(head)) => {
+            Ok(httparse::Status::Complete(head)) if head <= MAX_HEAD => {
                 let (request, length) = head_of(&parsed)?;
                 break (request, head, length);
             }
             Ok(httparse::Status::Partial) if buf.len() <= MAX_HEAD => {}
-            Ok(httparse::Status::Partial) => {
+            Ok(_) => {
                 return Err(failure(431, "the request headers are too large"));
             }
             Err(e) => return Err(failure(400, &format!("bad request: {e}"))),
@@ -259,6 +262,23 @@ fn head_of(parsed: &httparse::Request) -> Result<(Request, usize), Response> {
             .find(|h| h.name.eq_ignore_ascii_case(name));
         found.map(|h| String::from_utf8_lossy(h.value).trim().to_string())
     };
+    for name in [
+        "authorization",
+        "host",
+        "origin",
+        "content-length",
+        "content-type",
+        "mcp-protocol-version",
+    ] {
+        let repeated = parsed
+            .headers
+            .iter()
+            .filter(|h| h.name.eq_ignore_ascii_case(name))
+            .nth(1);
+        if repeated.is_some() {
+            return Err(failure(400, "a single-value header was repeated"));
+        }
+    }
     if header("transfer-encoding").is_some() {
         return Err(failure(501, "send the body with a Content-Length"));
     }
@@ -276,6 +296,19 @@ fn head_of(parsed: &httparse::Request) -> Result<(Request, usize), Response> {
         Some((path, query)) => (path, Some(query.to_string())),
         None => (target, None),
     };
+    let accepts: Vec<_> = parsed
+        .headers
+        .iter()
+        .filter(|header| header.name.eq_ignore_ascii_case("accept"))
+        .map(|header| String::from_utf8_lossy(header.value))
+        .collect();
+    let bearer_hash = header("authorization").as_deref().and_then(|value| {
+        let (scheme, token) = value.split_once(' ')?;
+        (scheme.eq_ignore_ascii_case("bearer")
+            && token.len() == 64
+            && token.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| blake3::hash(token.as_bytes()))
+    });
     let request = Request {
         method: parsed.method.unwrap_or("").to_string(),
         path: path.to_string(),
@@ -283,6 +316,9 @@ fn head_of(parsed: &httparse::Request) -> Result<(Request, usize), Response> {
         host: header("host"),
         origin: header("origin"),
         content_type: header("content-type"),
+        accept: (!accepts.is_empty()).then(|| accepts.join(",")),
+        protocol_version: header("mcp-protocol-version"),
+        bearer_hash,
         body: Vec::new(),
     };
     Ok((request, length))
@@ -290,12 +326,23 @@ fn head_of(parsed: &httparse::Request) -> Result<(Request, usize), Response> {
 
 /// Write `response` with the headers every answer carries.
 fn write_response(out: &mut impl Write, response: &Response) -> std::io::Result<()> {
+    write_http_response(out, response, "")
+}
+
+pub(super) fn write_http_response(
+    out: &mut impl Write,
+    response: &Response,
+    extra_headers: &str,
+) -> std::io::Result<()> {
     let reason = match response.status {
         200 => "OK",
+        202 => "Accepted",
         400 => "Bad Request",
+        401 => "Unauthorized",
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
+        406 => "Not Acceptable",
         413 => "Content Too Large",
         415 => "Unsupported Media Type",
         431 => "Request Header Fields Too Large",
@@ -306,7 +353,7 @@ fn write_response(out: &mut impl Write, response: &Response) -> std::io::Result<
         "HTTP/1.1 {} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\n\
          Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\
          Referrer-Policy: no-referrer\r\nContent-Security-Policy: {POLICY}\r\n\
-         Connection: close\r\n\r\n",
+         {extra_headers}Connection: close\r\n\r\n",
         response.status,
         response.content_type,
         response.body.len()

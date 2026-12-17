@@ -53,6 +53,14 @@
 chaos-kb --vault "clubs=$CHAOS_KB_VAULT" mcp</code></pre>
   <div class="verify"><strong>What to check</strong><p>Ask the client for kb_instances, then kb_search. Inspect with kb_check, kb_topics, kb_read and kb_things. The three write tools are kb_remember, kb_rename and kb_forget. Require confirmation for destructive changes. Import and dashboard are CLI commands only.</p></div>
 </section>
+<section class="sec">
+  <div class="sec-head">
+    <h2>Connect over local HTTP</h2>
+    <p>Start <code>mcp-http</code> with one personal vault and a file of bearer token hashes. The server listens on <code>127.0.0.1</code> and exposes the same nine tools at <code>/mcp</code>. Configure one credential per connector. Removing its hash from the file revokes only that credential.</p>
+  </div>
+  <pre class="example"><code>chaos-kb --vault "personal=$CHAOS_KB_VAULT" mcp-http --tokens "$HOME/.chaos-kb-http-tokens"</code></pre>
+  <p>See the <a href="../README.md">README</a> for token preparation and Streamable HTTP request headers.</p>
+</section>
 <nav class="pager" id="pager" aria-label="Reading order"></nav>
 <footer class="edition">chaos-kb 3.0.0 · Checked against the code on 2026-12-17.</footer>
 </article>

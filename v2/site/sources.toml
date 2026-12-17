@@ -30,4 +30,4 @@ sources = ["src/adapters/markdown.rs", "src/application/import.rs"]
 sources = ["src/entry/dashboard.rs", "src/entry/dashboard.html", "src/entry/tools.rs"]
 
 [pages.mcp]
-sources = ["src/entry/cli.rs", "src/entry/mcp.rs", "src/entry/tools.rs"]
+sources = ["src/entry/cli.rs", "src/entry/mcp.rs", "src/entry/mcp_http.rs", "src/entry/tools.rs"]

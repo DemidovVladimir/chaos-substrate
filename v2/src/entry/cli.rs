@@ -2,7 +2,7 @@
 //! doc comment and argument docs are also its MCP description and schema
 //! (`entry::tools`), so the two surfaces cannot drift.
 
-use super::{backup, dashboard, mcp};
+use super::{backup, dashboard, mcp, mcp_http};
 use crate::adapters::markdown;
 use crate::adapters::store::Store;
 use crate::application::Kb;
@@ -97,6 +97,15 @@ pub enum Command {
     },
     /// Serve the tools to agents over MCP (stdio, newline-delimited JSON-RPC 2.0).
     Mcp,
+    /// Serve the MCP tools on loopback for one personal vault over HTTP.
+    McpHttp {
+        /// File with one BLAKE3 bearer token hash per line.
+        #[arg(long)]
+        tokens: PathBuf,
+        /// Port on 127.0.0.1.
+        #[arg(long, default_value_t = mcp_http::DEFAULT_PORT)]
+        port: u16,
+    },
     /// Serve the dashboard, a web page on this machine only
     /// (http://127.0.0.1:<port>): every fact by topic, with controls to add,
     /// replace and remove facts and to try a search.
@@ -454,6 +463,7 @@ pub fn main() -> ExitCode {
             backup::snapshot(&settings, &destination).and_then(print)
         }
         Command::Mcp => mcp::serve(&settings),
+        Command::McpHttp { tokens, port } => mcp_http::serve(&settings, &tokens, port),
         Command::Dashboard { port } => dashboard::serve(&settings, port),
         Command::Tool(tool) => execute(&settings, None, &tool).and_then(print),
     };

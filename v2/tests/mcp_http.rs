@@ -122,6 +122,24 @@ fn authenticates_each_request_and_serves_the_same_nine_tools() {
     assert!(!denied.1.contains("chaos-kb"));
     assert!(start.elapsed() >= Duration::from_millis(100));
 
+    let mut older_hello = hello.clone();
+    older_hello["params"]["protocolVersion"] = json!("2025-06-18");
+    let (status, body) = server.post(Some(FIRST), &[accept], &older_hello);
+    assert_eq!(status, 200);
+    let reply: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(reply["result"]["protocolVersion"], "2025-06-18");
+    let ping = rpc("ping", json!({}));
+    assert_eq!(
+        server
+            .post(
+                Some(FIRST),
+                &[accept, ("MCP-Protocol-Version", "2025-06-18")],
+                &ping
+            )
+            .0,
+        200,
+    );
+
     let (status, body) = server.post(Some(FIRST), &[accept], &hello);
     assert_eq!(status, 200);
     let reply: Value = serde_json::from_str(&body).unwrap();
@@ -145,6 +163,7 @@ fn authenticates_each_request_and_serves_the_same_nine_tools() {
         }}),
     );
     assert_eq!(server.post(Some(FIRST), &headers, &remember).0, 200);
+    assert!(!denied.1.contains(vault.path().to_str().unwrap()));
     let read = rpc(
         "tools/call",
         json!({"name": "kb_read", "arguments": {"topics": ["Kite"]}}),
@@ -197,7 +216,7 @@ fn authenticates_each_request_and_serves_the_same_nine_tools() {
         .unwrap()
         .read_to_string(&mut log)
         .unwrap();
-    for secret in [FIRST, SECOND, SENTENCE] {
+    for secret in [FIRST, SECOND, SENTENCE, vault.path().to_str().unwrap()] {
         assert!(!log.contains(secret));
     }
 }
