@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Corrections and removal · chaos-kb</title>
+<meta name="description" content="Replace an outdated claim without losing its previous wording.">
+<script>try{var t=localStorage.getItem("tengu-tutorial-theme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Shippori+Mincho+B1:wght@700;800&display=swap">
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/nav.js" defer></script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<div class="shell">
+<aside class="rail" id="rail"><noscript><a href="index.html">All chapters</a></noscript></aside>
+<main id="main">
+<article class="page">
+<header class="hero">
+  <div class="eyebrow"><span class="stamp" aria-hidden="true">答</span> 06 / 10 · Find and correct</div>
+  <h1>Corrections and removal</h1>
+  <p class="lede">Replace an outdated claim without losing its previous wording.</p>
+</header>
+<figure class="flow">
+<svg viewBox="0 0 630 110" role="img" aria-label="Before Lake → replaces same topic → Current Brook">
+<path d="M186 55h36l-8 -6m8 6l-8 6M408 55h36l-8 -6m8 6l-8 6" fill="none" stroke="var(--accent)" stroke-width="2"/>
+<g class="n brain" transform="translate(0 10)">
+  <rect x="1" y="0" width="184" height="90" rx="12"/>
+  <text class="t-title k" x="93" y="39" text-anchor="middle">Before</text>
+  <text x="93" y="63" text-anchor="middle">Lake</text>
+</g>
+<g class="n guard" transform="translate(222 10)">
+  <rect x="1" y="0" width="184" height="90" rx="12"/>
+  <text class="t-title k" x="93" y="39" text-anchor="middle">replaces</text>
+  <text x="93" y="63" text-anchor="middle">same topic</text>
+</g>
+<g class="n hands" transform="translate(444 10)">
+  <rect x="1" y="0" width="184" height="90" rx="12"/>
+  <text class="t-title k" x="93" y="39" text-anchor="middle">Current</text>
+  <text x="93" y="63" text-anchor="middle">Brook</text>
+</g>
+</svg>
+<figcaption>Searching for the former account still leads to the current fact. Earlier wording is history.</figcaption>
+</figure>
+<section class="sec">
+  <div class="sec-head"><span class="kicker">Exercise 06</span>
+    <h2>Restate every current link</h2>
+    <p>Check the exact old text first. A correction inherits the previous topic when omitted and the previous search words when words is empty. Things and links must be supplied again. Inspect dropped_links before continuing.</p>
+  </div>
+  <pre class="example"><code>chaos-kb check 'Oar dues are paid from Lake.'
+chaos-kb remember 'Oar dues are paid from Brook.' \
+  --replaces 'Oar dues are paid from Lake.' --words '' \
+  --about Oar --about 'Account: Brook' --links 'Oar PAID_FROM Brook'
+chaos-kb search Lake</code></pre>
+  <div class="verify"><strong>What to check</strong><p>Check that the current text names Brook. To correct metadata alone, pass the same text as both text and replaces. Forget permanently removes the matching current fact with its history, or matching historical versions. Confirm exactly what should disappear first.</p></div>
+</section>
+<nav class="pager" id="pager" aria-label="Reading order"></nav>
+<footer class="edition">chaos-kb 3.0.0 · Checked against the code on 2026-12-17.</footer>
+</article>
+</main>
+</div>
+</body>
+</html>

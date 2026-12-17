@@ -41,3 +41,11 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
 ```
+
+## Illustrated manual
+
+Open `site/index.html` locally. When behaviour changes, use `site/sources.toml` to
+find affected chapters. Update those pages and their check dates in the same commit.
+Keep `site/assets/nav.js` in reading order. Run the examples with invented data in
+a temporary directory. The coverage and link checks in `tests/site.rs` run with
+`cargo test`.

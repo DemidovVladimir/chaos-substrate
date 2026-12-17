@@ -1,0 +1,33 @@
+# One map for the tutorial and its coverage tests.
+[glue]
+sources = ["src/lib.rs", "src/entry/mod.rs", "src/adapters/mod.rs", "src/domain/mod.rs", "src/application/mod.rs", "src/application/testing.rs"]
+
+[pages.chaos-kb]
+sources = ["src/entry/cli.rs", "src/main.rs"]
+
+[pages.capture]
+sources = ["src/application/remember.rs", "src/domain/fact.rs", "src/domain/text.rs"]
+
+[pages.search]
+sources = ["src/application/search.rs", "src/application/check.rs", "src/domain/text.rs", "src/adapters/store.rs"]
+
+[pages.topics]
+sources = ["src/application/topics.rs", "src/application/read.rs", "src/domain/topic.rs"]
+
+[pages.ontology]
+sources = ["src/domain/ontology.rs", "src/domain/graph.rs", "src/application/things.rs", "src/application/rename.rs"]
+
+[pages.corrections]
+sources = ["src/application/remember.rs", "src/application/forget.rs", "src/domain/fact.rs"]
+
+[pages.storage]
+sources = ["src/adapters/store.rs", "src/adapters/markdown.rs", "src/ports/mod.rs"]
+
+[pages.import]
+sources = ["src/adapters/markdown.rs", "src/application/import.rs"]
+
+[pages.dashboard]
+sources = ["src/entry/dashboard.rs", "src/entry/dashboard.html", "src/entry/tools.rs"]
+
+[pages.mcp]
+sources = ["src/entry/cli.rs", "src/entry/mcp.rs", "src/entry/tools.rs"]

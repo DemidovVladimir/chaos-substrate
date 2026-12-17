@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Local dashboard · chaos-kb</title>
+<meta name="description" content="Inspect a fact, search and edit on the same machine.">
+<script>try{var t=localStorage.getItem("tengu-tutorial-theme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Shippori+Mincho+B1:wght@700;800&display=swap">
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/nav.js" defer></script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<div class="shell">
+<aside class="rail" id="rail"><noscript><a href="index.html">All chapters</a></noscript></aside>
+<main id="main">
+<article class="page">
+<header class="hero">
+  <div class="eyebrow"><span class="stamp" aria-hidden="true">繋</span> 09 / 10 · Clients</div>
+  <h1>Local dashboard</h1>
+  <p class="lede">Inspect a fact, search and edit on the same machine.</p>
+</header>
+<figure class="flow">
+<svg viewBox="0 0 630 110" role="img" aria-label="Browser localhost → Dashboard 127.0.0.1 → Tools same store">
+<path d="M186 55h36l-8 -6m8 6l-8 6M408 55h36l-8 -6m8 6l-8 6" fill="none" stroke="var(--accent)" stroke-width="2"/>
+<g class="n brain" transform="translate(0 10)">
+  <rect x="1" y="0" width="184" height="90" rx="12"/>
+  <text class="t-title k" x="93" y="39" text-anchor="middle">Browser</text>
+  <text x="93" y="63" text-anchor="middle">localhost</text>
+</g>
+<g class="n guard" transform="translate(222 10)">
+  <rect x="1" y="0" width="184" height="90" rx="12"/>
+  <text class="t-title k" x="93" y="39" text-anchor="middle">Dashboard</text>
+  <text x="93" y="63" text-anchor="middle">127.0.0.1</text>
+</g>
+<g class="n hands" transform="translate(444 10)">
+  <rect x="1" y="0" width="184" height="90" rx="12"/>
+  <text class="t-title k" x="93" y="39" text-anchor="middle">Tools</text>
+  <text x="93" y="63" text-anchor="middle">same store</text>
+</g>
+</svg>
+<figcaption>Only local requests addressed to the dashboard are accepted. Treat local access as sensitive.</figcaption>
+</figure>
+<section class="sec">
+  <div class="sec-head"><span class="kicker">Exercise 09</span>
+    <h2>Inspect before editing</h2>
+    <p>Start the server in the scratch shell. Open the printed address in a browser. Check the selected instance before editing. Inspect search words, things, links and earlier versions in the fact view. Agent changes appear on refresh.</p>
+  </div>
+  <pre class="example"><code>chaos-kb dashboard --port 7341</code></pre>
+  <div class="verify"><strong>What to check</strong><p>The page is available at http://127.0.0.1:7341 while the process is running. Stop it with Ctrl-C. Keep this interface on loopback. It has no remote client authentication.</p></div>
+</section>
+<nav class="pager" id="pager" aria-label="Reading order"></nav>
+<footer class="edition">chaos-kb 3.0.0 · Checked against the code on 2026-12-17.</footer>
+</article>
+</main>
+</div>
+</body>
+</html>

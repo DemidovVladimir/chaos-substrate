@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Database and backup · chaos-kb</title>
+<meta name="description" content="Back up the original file and verify a separate restore.">
+<script>try{var t=localStorage.getItem("tengu-tutorial-theme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Shippori+Mincho+B1:wght@700;800&display=swap">
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/nav.js" defer></script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<div class="shell">
+<aside class="rail" id="rail"><noscript><a href="index.html">All chapters</a></noscript></aside>
+<main id="main">
+<article class="page">
+<header class="hero">
+  <div class="eyebrow"><span class="stamp" aria-hidden="true">蔵</span> 07 / 10 · Storage</div>
+  <h1>Database and backup</h1>
+  <p class="lede">Back up the original file and verify a separate restore.</p>
+</header>
+<figure class="flow">
+<svg viewBox="0 0 630 110" role="img" aria-label="Writer lock validate rules → New file sync + rename → Copy refresh pages">
+<path d="M186 55h36l-8 -6m8 6l-8 6M408 55h36l-8 -6m8 6l-8 6" fill="none" stroke="var(--accent)" stroke-width="2"/>
+<g class="n brain" transform="translate(0 10)">
+  <rect x="1" y="0" width="184" height="90" rx="12"/>
+  <text class="t-title k" x="93" y="39" text-anchor="middle">Writer lock</text>
+  <text x="93" y="63" text-anchor="middle">validate rules</text>
+</g>
+<g class="n guard" transform="translate(222 10)">
+  <rect x="1" y="0" width="184" height="90" rx="12"/>
+  <text class="t-title k" x="93" y="39" text-anchor="middle">New file</text>
+  <text x="93" y="63" text-anchor="middle">sync + rename</text>
+</g>
+<g class="n hands" transform="translate(444 10)">
+  <rect x="1" y="0" width="184" height="90" rx="12"/>
+  <text class="t-title k" x="93" y="39" text-anchor="middle">Copy</text>
+  <text x="93" y="63" text-anchor="middle">refresh pages</text>
+</g>
+</svg>
+<figcaption>After a successful swap, a warning about the Markdown copy can mean that the fact is already stored.</figcaption>
+</figure>
+<section class="sec">
+  <div class="sec-head"><span class="kicker">Exercise 07</span>
+    <h2>Restore away from live data</h2>
+    <p>Each write rebuilds the database while holding a writer lock. The application replaces the previous file as a unit. Changes to generated Markdown can be overwritten. For a consistent comparison, pause writes during this exercise. Keep real backups on protected storage.</p>
+  </div>
+  <pre class="example"><code>restore="$(mktemp -d)"
+mkdir "$restore/.chaos-kb"
+cp "$CHAOS_KB_VAULT/.chaos-kb/facts.rl" "$restore/.chaos-kb/"
+chaos-kb --vault "$restore" topics
+chaos-kb --vault "$restore" search Brook</code></pre>
+  <div class="verify"><strong>What to check</strong><p>Compare topic counts and a known result with the original. A missing database alongside generated pages needs recovery. Keep the original folder intact while validating the restore.</p></div>
+</section>
+<nav class="pager" id="pager" aria-label="Reading order"></nav>
+<footer class="edition">chaos-kb 3.0.0 · Checked against the code on 2026-12-17.</footer>
+</article>
+</main>
+</div>
+</body>
+</html>

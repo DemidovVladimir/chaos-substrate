@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Import reviewed notes · chaos-kb</title>
+<meta name="description" content="Try a one-time import without touching the working database.">
+<script>try{var t=localStorage.getItem("tengu-tutorial-theme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Shippori+Mincho+B1:wght@700;800&display=swap">
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/nav.js" defer></script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<div class="shell">
+<aside class="rail" id="rail"><noscript><a href="index.html">All chapters</a></noscript></aside>
+<main id="main">
+<article class="page">
+<header class="hero">
+  <div class="eyebrow"><span class="stamp" aria-hidden="true">蔵</span> 08 / 10 · Storage</div>
+  <h1>Import reviewed notes</h1>
+  <p class="lede">Try a one-time import without touching the working database.</p>
+</header>
+<figure class="flow">
+<svg viewBox="0 0 630 110" role="img" aria-label="Notes review blocks → Import new folder → Enrich words + things">
+<path d="M186 55h36l-8 -6m8 6l-8 6M408 55h36l-8 -6m8 6l-8 6" fill="none" stroke="var(--accent)" stroke-width="2"/>
+<g class="n brain" transform="translate(0 10)">
+  <rect x="1" y="0" width="184" height="90" rx="12"/>
+  <text class="t-title k" x="93" y="39" text-anchor="middle">Notes</text>
+  <text x="93" y="63" text-anchor="middle">review blocks</text>
+</g>
+<g class="n guard" transform="translate(222 10)">
+  <rect x="1" y="0" width="184" height="90" rx="12"/>
+  <text class="t-title k" x="93" y="39" text-anchor="middle">Import</text>
+  <text x="93" y="63" text-anchor="middle">new folder</text>
+</g>
+<g class="n hands" transform="translate(444 10)">
+  <rect x="1" y="0" width="184" height="90" rx="12"/>
+  <text class="t-title k" x="93" y="39" text-anchor="middle">Enrich</text>
+  <text x="93" y="63" text-anchor="middle">words + things</text>
+</g>
+</svg>
+<figcaption>Markdown headings supply topics. A table or code block can become a single large fact.</figcaption>
+</figure>
+<section class="sec">
+  <div class="sec-head"><span class="kicker">Exercise 08</span>
+    <h2>Review before importing</h2>
+    <p>Import reads Markdown blocks, including paragraphs and list items. It cannot tell that new wording corrects earlier wording. It may reintroduce a deliberately forgotten fact. For changes after a migration, compare against a saved baseline and use remember with replaces.</p>
+  </div>
+  <pre class="example"><code>notes="$(mktemp -d)"
+dest="$(mktemp -d)"
+printf '# Equipment\n\n- The spare oar is in locker 4.\n' &gt; "$notes/Club.md"
+chaos-kb --vault "$dest" import "$notes"
+chaos-kb --vault "$dest" topics</code></pre>
+  <div class="verify"><strong>What to check</strong><p>Review skipped files and missing metadata. Read each topic and add the missing terms and things with remember. The example leaves the original scratch database untouched.</p></div>
+</section>
+<nav class="pager" id="pager" aria-label="Reading order"></nav>
+<footer class="edition">chaos-kb 3.0.0 · Checked against the code on 2026-12-17.</footer>
+</article>
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>First run · chaos-kb</title>
+<meta name="description" content="Install the Rust binary and store one fact in a temporary folder.">
+<script>try{var t=localStorage.getItem("tengu-tutorial-theme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Shippori+Mincho+B1:wght@700;800&display=swap">
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/nav.js" defer></script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<div class="shell">
+<aside class="rail" id="rail"><noscript><a href="index.html">All chapters</a></noscript></aside>
+<main id="main">
+<article class="page">
+<header class="hero">
+  <div class="eyebrow"><span class="stamp" aria-hidden="true">始</span> 01 / 10 · Start here</div>
+  <h1>First run</h1>
+  <p class="lede">Install the Rust binary and store one fact in a temporary folder.</p>
+</header>
+<figure class="flow">
+<svg viewBox="0 0 630 110" role="img" aria-label="CLI remember → Relate facts.rl → Markdown Clubs.md">
+<path d="M186 55h36l-8 -6m8 6l-8 6M408 55h36l-8 -6m8 6l-8 6" fill="none" stroke="var(--accent)" stroke-width="2"/>
+<g class="n brain" transform="translate(0 10)">
+  <rect x="1" y="0" width="184" height="90" rx="12"/>
+  <text class="t-title k" x="93" y="39" text-anchor="middle">CLI</text>
+  <text x="93" y="63" text-anchor="middle">remember</text>
+</g>
+<g class="n guard" transform="translate(222 10)">
+  <rect x="1" y="0" width="184" height="90" rx="12"/>
+  <text class="t-title k" x="93" y="39" text-anchor="middle">Relate</text>
+  <text x="93" y="63" text-anchor="middle">facts.rl</text>
+</g>
+<g class="n hands" transform="translate(444 10)">
+  <rect x="1" y="0" width="184" height="90" rx="12"/>
+  <text class="t-title k" x="93" y="39" text-anchor="middle">Markdown</text>
+  <text x="93" y="63" text-anchor="middle">Clubs.md</text>
+</g>
+</svg>
+<figcaption>The same write creates the database and a page you can read.</figcaption>
+</figure>
+<section class="sec">
+  <div class="sec-head"><span class="kicker">Exercise 01</span>
+    <h2>Use a scratch folder</h2>
+    <p>Run this from the crate directory with Rust 1.99. Installation replaces an existing binary of the same name. Keep a separate copy of a 2.x binary if you still need it. The examples use a fictional rowing club. Run them in order in the same shell.</p>
+  </div>
+  <pre class="example"><code>cargo install --locked --path .
+export CHAOS_KB_VAULT="$(mktemp -d)"
+chaos-kb remember 'Oar dues are paid from Lake.' \
+  --topic 'Clubs &gt; Oar' --words 'rowing membership fee payment debit' \
+  --about 'Agreement: Oar' --about 'Account: Lake' \
+  --links 'Oar PAID_FROM Lake'
+chaos-kb topics</code></pre>
+  <div class="verify"><strong>What to check</strong><p>One fact appears under Clubs &gt; Oar. If the folder is missing, create it first. A folder that still contains a version 2 index must be imported into a separate folder.</p></div>
+</section>
+<nav class="pager" id="pager" aria-label="Reading order"></nav>
+<footer class="edition">chaos-kb 3.0.0 · Checked against the code on 2026-12-17.</footer>
+</article>
+</main>
+</div>
+</body>
+</html>

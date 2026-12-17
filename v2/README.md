@@ -16,6 +16,8 @@ embedding model and no server of its own.
                                                        every change
 ```
 
+[Illustrated manual](site/index.html) · Open the local HTML file in a browser for ten worked examples.
+
 ## How it works
 
 - **Fact**: one entry, a full sentence that is clear on its own, under a topic such as `Health` or
