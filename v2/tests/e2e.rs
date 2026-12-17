@@ -235,3 +235,57 @@ fn a_writer_killed_at_any_moment_loses_nothing_that_was_confirmed() {
         all.len() + 1
     );
 }
+
+#[test]
+fn a_backup_restores_all_named_vaults_and_preserves_previous_snapshots() {
+    let first = tempfile::tempdir().unwrap();
+    let second = tempfile::tempdir().unwrap();
+    let missing = tempfile::tempdir().unwrap();
+    let destination = tempfile::tempdir().unwrap();
+    Agent::new(first.path()).remember("Alpha", "The first archive is complete.", "archive");
+    Agent::new(second.path()).remember("Beta", "The second archive is complete.", "archive");
+
+    let backup = |other: &Path| {
+        let first_vault = format!("first={}", first.path().display());
+        let other_vault = format!("second={}", other.display());
+        Command::new(env!("CARGO_BIN_EXE_chaos-kb"))
+            .env_remove("CHAOS_KB_INSTANCE")
+            .args(["--vault", &first_vault, "--vault", &other_vault, "backup"])
+            .arg(destination.path())
+            .output()
+            .unwrap()
+    };
+
+    let output = backup(second.path());
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let snapshot = Path::new(report["snapshot"].as_str().unwrap());
+    assert_eq!(
+        snapshot.parent(),
+        Some(destination.path().canonicalize().unwrap().as_path())
+    );
+    assert_eq!(report["facts"], json!({"first": 1, "second": 1}));
+    for (name, source) in [("first", first.path()), ("second", second.path())] {
+        let file = ".chaos-kb/facts.rl";
+        assert_eq!(
+            std::fs::read(source.join(file)).unwrap(),
+            std::fs::read(snapshot.join(name).join(file)).unwrap()
+        );
+        assert_eq!(
+            Agent::new(&snapshot.join(name))
+                .call("kb_topics", json!({}))
+                .unwrap()["facts"],
+            1
+        );
+    }
+
+    assert!(!backup(missing.path()).status.success());
+    assert_eq!(std::fs::read_dir(destination.path()).unwrap().count(), 1);
+    assert!(backup(second.path()).status.success());
+    assert_eq!(std::fs::read_dir(destination.path()).unwrap().count(), 2);
+    assert!(snapshot.is_dir());
+}
