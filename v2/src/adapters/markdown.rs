@@ -60,21 +60,37 @@ impl MarkdownCopy {
             let page = fact.topic.page().to_lowercase();
             pages.entry(page).or_default().push(fact);
         }
+        let mut existing: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
+        for path in self.pages()? {
+            let key = topic_path(&self.root, &path).to_lowercase();
+            existing.entry(key).or_default().push(path);
+        }
+        let mut gone = Vec::new();
         let mut foreign = Vec::new();
-        for facts in pages.values() {
+        for (key, facts) in &pages {
             let name = format!("{}.md", facts[0].topic.page());
-            let path = self.root.join(&name);
+            let requested = self.root.join(&name);
+            let mut copies = existing.remove(key).unwrap_or_default();
+            // Reuse a generated path when only its spelling changed. Prefer
+            // the requested path if an earlier write already created it.
+            let path = if copies.is_empty() {
+                requested
+            } else {
+                let keep = copies.iter().position(|path| *path == requested);
+                copies.remove(keep.unwrap_or(0))
+            };
             let wanted = page(facts);
             match fs::read_to_string(&path) {
-                Ok(text) if text == wanted => continue,
-                Ok(text) if !text.starts_with(MARK) => foreign.push(name),
+                Ok(text) if text == wanted => {}
+                Ok(text) if !text.starts_with(MARK) => {
+                    foreign.push(name);
+                    continue;
+                }
                 _ => write(&path, &wanted).with_context(|| format!("writing {name}"))?,
             }
+            gone.extend(copies);
         }
-        let gone: Vec<PathBuf> = self
-            .pages()?
-            .filter(|path| !pages.contains_key(&topic_path(&self.root, path).to_lowercase()))
-            .collect();
+        gone.extend(existing.into_values().flatten());
         for path in gone {
             fs::remove_file(&path).with_context(|| format!("deleting {}", path.display()))?;
             // Its folder goes too when that was its last page.
