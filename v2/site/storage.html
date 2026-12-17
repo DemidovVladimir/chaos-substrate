@@ -47,11 +47,12 @@
 <section class="sec">
   <div class="sec-head"><span class="kicker">Exercise 07</span>
     <h2>Restore away from live data</h2>
-    <p>Each write rebuilds the database while holding a writer lock. The application replaces the previous file as a unit. Changes to generated Markdown can be overwritten. For a consistent comparison, pause writes during this exercise. Keep real backups on protected storage.</p>
+    <p>Each write rebuilds the database while holding a writer lock. The application replaces the previous file as a unit. Changes to generated Markdown can be overwritten. Backup verifies the copied database before publishing the snapshot. Keep real backups on protected storage.</p>
   </div>
-  <pre class="example"><code>restore="$(mktemp -d)"
-mkdir "$restore/.chaos-kb"
-cp "$CHAOS_KB_VAULT/.chaos-kb/facts.rl" "$restore/.chaos-kb/"
+  <pre class="example"><code>backups="$(mktemp -d)"
+chaos-kb backup "$backups"
+restore="$(mktemp -d)"
+cp -R "$backups"/snapshot-*/default/. "$restore/"
 chaos-kb --vault "$restore" topics
 chaos-kb --vault "$restore" search Brook</code></pre>
   <div class="verify"><strong>What to check</strong><p>Compare topic counts and a known result with the original. A missing database alongside generated pages needs recovery. Keep the original folder intact while validating the restore.</p></div>

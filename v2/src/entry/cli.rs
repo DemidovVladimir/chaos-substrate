@@ -2,7 +2,7 @@
 //! doc comment and argument docs are also its MCP description and schema
 //! (`entry::tools`), so the two surfaces cannot drift.
 
-use super::{dashboard, mcp};
+use super::{backup, dashboard, mcp};
 use crate::adapters::markdown;
 use crate::adapters::store::Store;
 use crate::application::Kb;
@@ -89,6 +89,11 @@ pub enum Command {
     Import {
         /// The folder to read.
         folder: PathBuf,
+    },
+    /// Save and verify a dated snapshot of every configured database.
+    Backup {
+        /// Existing directory in which to create the snapshot.
+        destination: PathBuf,
     },
     /// Serve the tools to agents over MCP (stdio, newline-delimited JSON-RPC 2.0).
     Mcp,
@@ -445,6 +450,9 @@ pub fn main() -> ExitCode {
     };
     let outcome = match command {
         Command::Import { folder } => import(&settings, &folder).and_then(print),
+        Command::Backup { destination } => {
+            backup::snapshot(&settings, &destination).and_then(print)
+        }
         Command::Mcp => mcp::serve(&settings),
         Command::Dashboard { port } => dashboard::serve(&settings, port),
         Command::Tool(tool) => execute(&settings, None, &tool).and_then(print),
