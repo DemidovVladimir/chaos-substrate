@@ -137,6 +137,27 @@ only requests addressed to `127.0.0.1:<port>` or `localhost:<port>`, and its too
 from any other web page, so a site open in the same browser can neither read nor change your
 facts. The page loads nothing from the internet.
 
+### Back up the databases
+
+Create a private destination directory, then run:
+
+```sh
+mkdir -m 700 ~/kb-backups
+chaos-kb --vault personal=~/Facts --vault work=~/WorkFacts backup ~/kb-backups
+```
+
+The command copies the original database file of each configured instance and
+verifies that it opens. A complete snapshot appears as `snapshot-<UTC epoch seconds>-<suffix>`.
+The JSON report gives its path and verified fact counts. A missing or unreadable
+database fails the backup and preserves previous snapshots. Each file is copied
+independently, so writes arriving between copies can appear in different snapshots
+across instances. Use a scheduler to run this command daily.
+
+To verify a restore, copy the named instance folder from that snapshot to a new
+folder, point `--vault` at the copy, run `topics` and check a known fact. The snapshot
+contains the database and its history. Generated Markdown pages can be recreated
+by a subsequent write. Use a separate device for protection against disk failure.
+
 ### Taking in Markdown notes
 
 `chaos-kb import FOLDER` reads a folder of notes and never writes to it. Each top-level list item,
