@@ -284,6 +284,7 @@ The configured knowledge bases: each one's name and folder, with `"default": tru
   earlier versions. chaos-kb only rewrites or deletes pages that start with its own mark, so a
   note of yours in the same folder is safe; when a topic needs its place, the report carries a
   `warning`.
+  Case variants of a topic share one generated page. Its filename can retain its earlier case.
 - **A lost or broken database** is made again from the copy: move `facts.rl` away, then run
   `chaos-kb import <folder>` on the knowledge base's own folder. While the database is missing and
   its copy is there, every other command refuses to work, so that nothing overwrites the copy.

@@ -47,7 +47,7 @@
 <section class="sec">
   <div class="sec-head"><span class="kicker">Exercise 07</span>
     <h2>Restore away from live data</h2>
-    <p>Each write rebuilds the database while holding a writer lock. The application replaces the previous file as a unit. Changes to generated Markdown can be overwritten. Backup verifies the copied database before publishing the snapshot. Keep real backups on protected storage.</p>
+    <p>Each write rebuilds the database while holding a writer lock. The application replaces the previous file as a unit. Changes to generated Markdown can be overwritten. A change to topic case can keep the generated page’s existing path. Multiple generated paths for the same topic are reduced to one. Backup verifies the copied database before publishing the snapshot. Keep real backups on protected storage.</p>
   </div>
   <pre class="example"><code>backups="$(mktemp -d)"
 chaos-kb backup "$backups"

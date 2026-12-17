@@ -60,21 +60,37 @@ impl MarkdownCopy {
             let page = fact.topic.page().to_lowercase();
             pages.entry(page).or_default().push(fact);
         }
+        let mut existing: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
+        for path in self.pages()? {
+            let key = topic_path(&self.root, &path).to_lowercase();
+            existing.entry(key).or_default().push(path);
+        }
+        let mut gone = Vec::new();
         let mut foreign = Vec::new();
-        for facts in pages.values() {
+        for (key, facts) in &pages {
             let name = format!("{}.md", facts[0].topic.page());
-            let path = self.root.join(&name);
+            let requested = self.root.join(&name);
+            let mut copies = existing.remove(key).unwrap_or_default();
+            // Reuse a generated path when only its spelling changed. Prefer
+            // the requested path if an earlier write already created it.
+            let path = if copies.is_empty() {
+                requested
+            } else {
+                let keep = copies.iter().position(|path| *path == requested);
+                copies.remove(keep.unwrap_or(0))
+            };
             let wanted = page(facts);
             match fs::read_to_string(&path) {
-                Ok(text) if text == wanted => continue,
-                Ok(text) if !text.starts_with(MARK) => foreign.push(name),
+                Ok(text) if text == wanted => {}
+                Ok(text) if !text.starts_with(MARK) => {
+                    foreign.push(name);
+                    continue;
+                }
                 _ => write(&path, &wanted).with_context(|| format!("writing {name}"))?,
             }
+            gone.extend(copies);
         }
-        let gone: Vec<PathBuf> = self
-            .pages()?
-            .filter(|path| !pages.contains_key(&topic_path(&self.root, path).to_lowercase()))
-            .collect();
+        gone.extend(existing.into_values().flatten());
         for path in gone {
             fs::remove_file(&path).with_context(|| format!("deleting {}", path.display()))?;
             // Its folder goes too when that was its last page.
@@ -469,6 +485,53 @@ mod tests {
         let kept = fs::read_to_string(root.join("Mine.md")).unwrap();
         assert_eq!(kept, "# Mine\n\nHands off.\n");
         assert!(root.join("Boat.md").exists(), "the other pages are written");
+    }
+
+    #[test]
+    fn changing_page_and_directory_case_leaves_one_generated_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let copy = MarkdownCopy::new(root);
+        copy.write(&[fact("Work/Car", "Old fact.", "")]).unwrap();
+        let user_path = root.join("Work/Notes.md");
+        fs::write(&user_path, "A user note.").unwrap();
+
+        copy.write(&[fact("work/car", "Current fact.", "")])
+            .unwrap();
+
+        let generated: Vec<_> = copy.pages().unwrap().collect();
+        assert_eq!(generated.len(), 1);
+        assert!(
+            fs::read_to_string(&generated[0])
+                .unwrap()
+                .contains("Current fact.")
+        );
+        assert_eq!(fs::read_to_string(user_path).unwrap(), "A user note.");
+        assert_eq!(files(root).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn refresh_removes_a_stale_case_variant_when_the_filesystem_allows_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let copy = MarkdownCopy::new(root);
+        copy.write(&[fact("Work/Car", "Old fact.", "")]).unwrap();
+        let duplicate = root.join("work/car.md");
+        if duplicate.exists() {
+            return; // A case-insensitive filesystem cannot have this duplicate.
+        }
+        fs::create_dir_all(duplicate.parent().unwrap()).unwrap();
+        fs::copy(root.join("Work/Car.md"), &duplicate).unwrap();
+
+        copy.write(&[fact("work/car", "Current fact.", "")])
+            .unwrap();
+
+        assert_eq!(tree(root), ["work/car"]);
+        assert!(
+            fs::read_to_string(duplicate)
+                .unwrap()
+                .contains("Current fact.")
+        );
     }
 
     #[test]
