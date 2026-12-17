@@ -594,6 +594,43 @@ mod tests {
     }
 
     #[test]
+    fn a_facts_history_does_not_hide_other_matching_facts() {
+        let (_dir, store) = sample();
+        let mut osprey = fact_of(
+            "Osprey > Accounting",
+            "Osprey files finalized statements each month.",
+            "filing schedule",
+        );
+        let earlier: Vec<String> = (1..=90).map(|n| format!("Ledger statement {n}.")).collect();
+        osprey.replaced = earlier
+            .iter()
+            .map(|text| Past {
+                text: text.clone(),
+                until: None,
+            })
+            .collect();
+        let wren = fact_of(
+            "Wren > Reports",
+            "Wren publishes the observation ledger quarterly.",
+            "publication records bird survey",
+        );
+        put(&store, vec![osprey, wren]);
+
+        let hits = store.search(&terms("ledger"), 20).unwrap();
+        let texts: Vec<_> = hits.iter().map(|hit| hit.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            [
+                "Osprey files finalized statements each month.",
+                "Wren publishes the observation ledger quarterly.",
+            ]
+        );
+        assert_eq!(hits[0].replaced, earlier);
+        assert!(hits[1].replaced.is_empty());
+        assert_eq!(store.search(&terms("ledger"), 1).unwrap(), hits[..1]);
+    }
+
+    #[test]
     fn a_change_takes_facts_out_and_puts_facts_in() {
         let (dir, store) = sample();
         let before = store.all().unwrap();
