@@ -358,9 +358,25 @@ pub struct Chunk {
 }
 
 impl Chunk {
-    /// The text that gets embedded and searched.
+    /// The embedding input retains context and body, with only the generated
+    /// location suffix removed. Exact locations remain in the source header.
+    /// Keep the SQL projection in migration 005 aligned with this format.
     pub fn text(&self) -> String {
-        format!("{}\n{}", self.header, self.body)
+        let first = self.header.split('\n').next().unwrap_or("");
+        let location = first.rsplit_once("  L").filter(|(prefix, range)| {
+            prefix.starts_with("// file: ")
+                && range.split_once('-').is_some_and(|(start, end)| {
+                    !start.is_empty()
+                        && !end.is_empty()
+                        && start.bytes().all(|byte| byte.is_ascii_digit())
+                        && end.bytes().all(|byte| byte.is_ascii_digit())
+                })
+        });
+        if let Some((prefix, _)) = location {
+            format!("{prefix}{}\n{}", &self.header[first.len()..], self.body)
+        } else {
+            format!("{}\n{}", self.header, self.body)
+        }
     }
 }
 

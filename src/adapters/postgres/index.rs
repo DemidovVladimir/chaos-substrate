@@ -194,17 +194,17 @@ impl IndexStore for Postgres {
     /// Harvest the repo's embeddings by `(content_hash, provider, model_id,
     /// dimensions)` into a transaction-scoped temp table, wipe the repo's L0
     /// rows, insert the bundle, then restore embeddings onto the fresh chunks
-    /// that share a `content_hash` — an unchanged chunk is never re-embedded.
+    /// that share an embedding input hash; exact source identity can change.
     async fn replace_repo(&self, repo_id: Uuid, bundle: &IndexBundle) -> Result<()> {
         let mut tx = self.pool.begin().await?;
         sqlx::query(
             r#"
             create temp table _chaos_saved_embeddings on commit drop as
-            select distinct on (c.content_hash, e.provider, e.model_id, e.dimensions)
-                   c.content_hash, e.provider, e.model_id, e.dimensions, e.embedding
+            select distinct on (e.content_hash, e.provider, e.model_id, e.dimensions)
+                   e.content_hash, e.provider, e.model_id, e.dimensions, e.embedding
             from embeddings e join chunks c on c.id = e.chunk_id
             where c.repo_id = $1
-            order by c.content_hash, e.provider, e.model_id, e.dimensions
+            order by e.content_hash, e.provider, e.model_id, e.dimensions
             "#,
         )
         .bind(repo_id)
@@ -223,8 +223,8 @@ impl IndexStore for Postgres {
         sqlx::query(
             r#"
             insert into embeddings (chunk_id, provider, model_id, dimensions, content_hash, embedding)
-            select c.id, s.provider, s.model_id, s.dimensions, c.content_hash, s.embedding
-            from chunks c join _chaos_saved_embeddings s on s.content_hash = c.content_hash
+            select c.id, s.provider, s.model_id, s.dimensions, c.embedding_input_hash, s.embedding
+            from chunks c join _chaos_saved_embeddings s on s.content_hash = c.embedding_input_hash
             where c.repo_id = $1
             on conflict do nothing
             "#,
@@ -250,8 +250,7 @@ impl IndexStore for Postgres {
     ) -> Result<()> {
         let mut tx = self.pool.begin().await?;
         // Keep the embeddings of every touched path (purged or re-inserted)
-        // so a chunk whose content merely moved or came back — a reverted
-        // edit, a rename — is restored by content hash, never re-embedded.
+        // so a chunk whose embedding input is unchanged can reuse its vector.
         let mut touched: Vec<String> = purge_paths.to_vec();
         touched.extend(bundle.files.iter().map(|f| f.path.clone()));
         touched.sort();
@@ -259,13 +258,13 @@ impl IndexStore for Postgres {
         sqlx::query(
             r#"
             create temp table _chaos_saved_embeddings on commit drop as
-            select distinct on (c.content_hash, e.provider, e.model_id, e.dimensions)
-                   c.content_hash, e.provider, e.model_id, e.dimensions, e.embedding
+            select distinct on (e.content_hash, e.provider, e.model_id, e.dimensions)
+                   e.content_hash, e.provider, e.model_id, e.dimensions, e.embedding
             from embeddings e
             join chunks c on c.id = e.chunk_id
             join files f on f.id = c.file_id
             where c.repo_id = $1 and f.path = any($2)
-            order by c.content_hash, e.provider, e.model_id, e.dimensions
+            order by e.content_hash, e.provider, e.model_id, e.dimensions
             "#,
         )
         .bind(repo_id)
@@ -367,8 +366,8 @@ impl IndexStore for Postgres {
         sqlx::query(
             r#"
             insert into embeddings (chunk_id, provider, model_id, dimensions, content_hash, embedding)
-            select c.id, s.provider, s.model_id, s.dimensions, c.content_hash, s.embedding
-            from chunks c join _chaos_saved_embeddings s on s.content_hash = c.content_hash
+            select c.id, s.provider, s.model_id, s.dimensions, c.embedding_input_hash, s.embedding
+            from chunks c join _chaos_saved_embeddings s on s.content_hash = c.embedding_input_hash
             where c.repo_id = $1 and c.file_id = any($2)
             on conflict do nothing
             "#,
@@ -421,7 +420,7 @@ impl IndexStore for Postgres {
             r#"
             select {CHUNK_COLS} from chunks c
             left join embeddings e on e.chunk_id = c.id and e.provider = $2 and e.model_id = $3
-                 and e.dimensions = $4 and e.content_hash = c.content_hash
+                 and e.dimensions = $4 and e.content_hash = c.embedding_input_hash
             where c.repo_id = $1 and e.chunk_id is null
             order by c.id
             "#

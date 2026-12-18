@@ -370,8 +370,9 @@ pub async fn embed_missing(
         );
         let rows: Vec<(Uuid, String, Vec<f32>)> = batch
             .iter()
+            .zip(texts.iter())
             .zip(vectors)
-            .map(|(c, v)| (c.id, c.content_hash.clone(), v))
+            .map(|((c, text), v)| (c.id, crate::domain::hash::sha256_hex(text), v))
             .collect();
         deps.store.save_embeddings(&model, &rows).await?;
         done += rows.len();

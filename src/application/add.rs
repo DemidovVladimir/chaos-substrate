@@ -827,7 +827,7 @@ mod tests {
             saved,
             vec![(
                 hash::scoped_id(repo_id, "only-this"),
-                hash::sha256_hex("only-this")
+                hash::sha256_hex("// file: only-this\nx")
             )]
         );
         let writes = store.writes.lock().unwrap().clone();
