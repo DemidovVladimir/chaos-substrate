@@ -3,7 +3,7 @@
 Knowledge-graph memory for multi-repository projects. Index a repo once, then let an agent ask
 feature questions and get back code excerpts from the index instead of re-reading source files.
 
-Six tools. Rust only. Postgres + pgvector for storage. Real embeddings only (Ollama or OpenAI).
+Six tools. Rust only. Relate or PostgreSQL + pgvector storage. Real embeddings only (Ollama or OpenAI).
 
 ## Why
 
@@ -48,6 +48,23 @@ Entry points, per content type: GraphQL root fields (with their resolvers), publ
 functions and getters (with selectors and the code that calls them), MCP tools, HTTP routes
 (Next.js route handlers included), React data hooks, and for text the document plan and
 transcript timestamps. `compose` lists them on every site index and on the project hub.
+
+
+### Embedded Relate index
+
+Set the storage section of a separate runtime configuration to:
+
+```toml
+[storage]
+backend = "relate"
+path = "data/code.rl"
+```
+
+Retain the embedding and indexing settings from the example configuration. Relative graph paths resolve beside the runtime configuration. Relate needs no running database server. Use a distinct private graph per project and run `chaos --config <config> migrate`, then `index` for each configured repository. The model revision, dimensions and strict embedding inputs continue to determine cache identity.
+
+A successful index, add or reindex publishes a completed graph generation atomically. A reader sees one published generation for its entire tool call. Competing writers serialize using a file lock beside the graph. An interrupted write leaves the previous generation readable and the next writer clears its abandoned staging file. Back up the published `.rl` file as a complete file. The `.chaos-writer.lock` and `.chaos-pending.rl` files are runtime artifacts.
+
+Existing PostgreSQL configuration files remain supported for migration comparison and rollback. PostgreSQL vectors from versions that allowed silent truncation must be regenerated with the strict current embedder. Compare source-evidence retrieval, graph contents and memory usage on the same Git commits before switching agents to a new graph.
 
 ## The six tools
 

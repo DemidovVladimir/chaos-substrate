@@ -1,7 +1,10 @@
 # Chaos Substrate runtime config. Copy to chaos-substrate.toml (gitignored).
-# Every key can be overridden by an environment variable (see the end).
+# Embedding and PostgreSQL connection overrides are listed at the end.
 
 [storage]
+backend = "postgres"
+# To use embedded Relate, set backend = "relate" and path = "data/code.rl".
+# A relative path is resolved beside this configuration file.
 database_url = "postgres://chaos:chaos@localhost:54329/chaos_substrate"
 
 [embedding]

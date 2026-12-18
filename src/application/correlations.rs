@@ -222,7 +222,7 @@ async fn load_repo(deps: &Deps<'_>, r: &RepoRef, crumbs: &mut Vec<Breadcrumb>) -
     let members = deps.communities.load_members(r.repo.id).await?;
     crumbs.push(
         Breadcrumb::new(
-            source::POSTGRES,
+            source::CODE_INDEX,
             "load",
             format!(
                 "{}: {} nodes, {} communities, {} memberships",
