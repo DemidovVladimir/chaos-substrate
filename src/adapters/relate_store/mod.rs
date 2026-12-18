@@ -8,6 +8,8 @@ use std::sync::Mutex;
 pub mod codec;
 pub mod community;
 pub mod index;
+#[cfg(unix)]
+pub mod read_cache;
 pub mod schema;
 pub mod search;
 pub mod snapshot;

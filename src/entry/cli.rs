@@ -164,6 +164,18 @@ pub enum Command {
     Doctor,
     /// Serve the code and history tools over MCP (stdio, newline-delimited JSON-RPC).
     Mcp,
+    /// Serve multiple local MCP clients using one configured backend.
+    #[cfg(unix)]
+    McpShared {
+        #[arg(long)]
+        socket: PathBuf,
+    },
+    /// Connect stdio MCP to an existing private local shared server.
+    #[cfg(unix)]
+    McpProxy {
+        #[arg(long)]
+        socket: PathBuf,
+    },
     /// Print the agent guide (tools + workflow). Needs no config or database.
     Help,
 }
@@ -1336,6 +1348,13 @@ async fn run_command(cli: Cli) -> Result<()> {
             let services = Services::connect(config_path, project_path).await?;
             super::mcp::serve(services).await
         }
+        #[cfg(unix)]
+        Command::McpShared { socket } => {
+            let services = Services::connect(config_path, project_path).await?;
+            super::mcp_shared::serve(services, &socket).await
+        }
+        #[cfg(unix)]
+        Command::McpProxy { socket } => super::mcp_shared::proxy(&socket).await,
         Command::Index { dry_run } => {
             let services = Services::connect(config_path, project_path).await?;
             let v = services
