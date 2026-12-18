@@ -1,82 +1,410 @@
-//! Retrieval channels over the Relate code graph.
-use super::RelateStore;
+//! Retrieval channels and graph expansion over the Relate code graph.
+use super::{
+    decode, identifier_terms, list, model_key, params, str_value, uuid_value, vector_value,
+    RelateStore, VectorKind,
+};
 use crate::domain::model::{Chunk, Community, Edge, ModelRef, Node, NodeKind};
 use crate::ports::search_store::{Hit, SearchStore};
-use anyhow::{bail, Result};
+use anyhow::{bail, ensure, Context, Result};
 use async_trait::async_trait;
+use relate::{Connection, Value};
+use serde::de::DeserializeOwned;
+use std::collections::BTreeMap;
 use uuid::Uuid;
+
+const LITERAL_SCORE: f32 = 0.75;
+
+fn ids(values: &[Uuid]) -> Value {
+    list(values.iter().copied().map(uuid_value))
+}
+
+fn strings(values: &[String]) -> Value {
+    list(values.iter().map(str_value))
+}
+
+fn score(row: &[Value]) -> Result<f32> {
+    match row.last() {
+        Some(Value::Float(value)) => Ok(*value as f32),
+        other => bail!("Relate search returned {other:?} instead of a score"),
+    }
+}
+
+fn path(value: &Value) -> Result<String> {
+    match value {
+        Value::Null => Ok(String::new()),
+        Value::String(s) => Ok(s.to_string()),
+        other => bail!("expected a file path, got {other:?}"),
+    }
+}
+
+fn uuid(value: &Value) -> Result<Uuid> {
+    Ok(Uuid::parse_str(
+        value.as_string().context("expected a UUID property")?,
+    )?)
+}
+
+fn search_limit(limit: i64) -> Result<usize> {
+    usize::try_from(limit).context("search limit must be nonnegative")
+}
+
+fn query_vector(query: &[f32], model: &ModelRef) -> Result<Value> {
+    ensure!(
+        (1..=4096).contains(&model.dimensions),
+        "Relate vector dimensions must be 1..=4096"
+    );
+    ensure!(
+        query.len() == model.dimensions,
+        "query vector does not match model dimensions"
+    );
+    ensure!(
+        query.iter().any(|coordinate| *coordinate != 0.0),
+        "query vector is zero"
+    );
+    vector_value(query)
+}
+
+fn scope_params(repo_id: Uuid, file_ids: Option<&[Uuid]>) -> BTreeMap<String, Value> {
+    params([
+        ("repo", uuid_value(repo_id)),
+        ("files", ids(file_ids.unwrap_or_default())),
+    ])
+}
+
+/// Relate's native index breaks boundary ties by its internal element ID.
+/// The SearchStore contract uses the stable UUID. Fetch one extra row and
+/// widen only a tied boundary, then retain the UUID-ordered top results.
+fn ranked_rows(
+    db: &mut Connection,
+    statement: &str,
+    mut parameters: BTreeMap<String, Value>,
+    limit: usize,
+) -> Result<Vec<Vec<Value>>> {
+    if limit == 0 {
+        return Ok(Vec::new());
+    }
+    let mut window = i64::try_from(limit.saturating_add(1)).unwrap_or(i64::MAX);
+    loop {
+        parameters.insert("window".into(), Value::Int(window));
+        let mut rows = db.query_with_params(statement, parameters.clone())?.rows;
+        let exhausted = rows.len() < usize::try_from(window).unwrap_or(usize::MAX);
+        if rows.len() <= limit
+            || exhausted
+            || window == i64::MAX
+            || score(&rows[limit - 1])? != score(&rows[limit])?
+        {
+            rows.truncate(limit);
+            return Ok(rows);
+        }
+        window = window.saturating_mul(2);
+    }
+}
+
+fn chunk_hits(rows: &[Vec<Value>], cosine: bool) -> Result<Vec<Hit>> {
+    rows.iter()
+        .map(|row| {
+            let score = score(row)?;
+            Ok(Hit {
+                chunk: decode(&row[0])?,
+                path: path(&row[1])?,
+                // Stored vectors use cosine, but Relate reports a mapped score
+                // [0,1]. Restore pgvector's [-1,1] range for community routing
+                // and the existing channel normalization in the application.
+                score: if cosine { 2.0 * score - 1.0 } else { score },
+            })
+        })
+        .collect()
+}
+
+/// Escape the query syntax by construction. A compound code identifier is
+/// one conjunction; independent whitespace terms are alternative matches.
+fn keyword_query(query: &str) -> Result<String> {
+    let mut clauses = Vec::new();
+    let mut terms = 0;
+    for token in query
+        .split_whitespace()
+        .filter(|term| !term.eq_ignore_ascii_case("or"))
+    {
+        let mut words = Vec::new();
+        for word in token.split(|character: char| {
+            !(character.is_alphanumeric() || matches!(character, '_' | '.' | '/' | '-'))
+        }) {
+            let split = if word.is_ascii() {
+                identifier_terms(word)
+            } else {
+                String::new()
+            };
+            if split.is_empty() {
+                words.extend(
+                    word.split(|character: char| !character.is_alphanumeric())
+                        .filter(|part| !part.is_empty())
+                        .map(|part| format!("\"{}\"", part.to_lowercase())),
+                );
+            } else {
+                words.extend(split.split_whitespace().map(|part| format!("\"{part}\"")));
+            }
+        }
+        terms += words.len();
+        ensure!(
+            terms <= 1024,
+            "full-text query exceeds Relate's 1024-clause limit"
+        );
+        match words.as_slice() {
+            [] => {}
+            [one] => clauses.push(one.clone()),
+            _ => clauses.push(format!("({})", words.join(" AND "))),
+        }
+    }
+    Ok(clauses.join(" OR "))
+}
+
+impl RelateStore {
+    fn read_entities<T: DeserializeOwned>(
+        &self,
+        statement: &str,
+        parameters: BTreeMap<String, Value>,
+    ) -> Result<Vec<T>> {
+        self.read(|db| {
+            let rows = db.query_with_params(statement, parameters)?.rows;
+            rows.iter().map(|row| decode(&row[0])).collect()
+        })
+    }
+}
 
 #[async_trait]
 impl SearchStore for RelateStore {
     async fn semantic(
         &self,
-        _repo_id: Uuid,
-        _model: &ModelRef,
-        _query: &[f32],
-        _file_ids: Option<&[Uuid]>,
-        _limit: i64,
+        repo_id: Uuid,
+        model: &ModelRef,
+        query: &[f32],
+        file_ids: Option<&[Uuid]>,
+        limit: i64,
     ) -> Result<Vec<Hit>> {
-        bail!("Relate semantic retrieval is not implemented")
+        let limit = search_limit(limit)?;
+        if limit == 0 || file_ids.is_some_and(<[Uuid]>::is_empty) {
+            return Ok(Vec::new());
+        }
+        let kind = VectorKind::Chunk;
+        let vector = query_vector(query, model)?;
+        let mut parameters = scope_params(repo_id, file_ids);
+        parameters.extend(params([
+            ("model", str_value(model_key(model))),
+            ("query", vector),
+        ]));
+        let scope = if file_ids.is_some() {
+            " AND e.file_id IN $files"
+        } else {
+            ""
+        };
+        let related_scope = if file_ids.is_some() {
+            " AND c.file_id IN $files"
+        } else {
+            ""
+        };
+        let query = format!("MATCH (c:CodeChunk)-[:HAS_EMBEDDING]->(e:{}) \
+            SEARCH e IN (VECTOR INDEX {} FOR $query WHERE e.repo_id=$repo AND e.model_key=$model{scope} LIMIT $window) SCORE AS score \
+            WHERE c.repo_id=$repo AND c.id=e.chunk_id AND c.embedding_input_hash=e.content_hash{related_scope} \
+            OPTIONAL MATCH (f:CodeFile {{id:c.file_id}}) RETURN properties(c), f.path, score ORDER BY score DESC, c.id",kind.label(model.dimensions),kind.index_name(model.dimensions));
+        self.read(|db| {
+            if !kind.exists(db, model.dimensions)? {
+                return Ok(Vec::new());
+            }
+            chunk_hits(&ranked_rows(db, &query, parameters, limit)?, true)
+        })
     }
+
     async fn keyword(
         &self,
-        _repo_id: Uuid,
-        _query: &str,
-        _file_ids: Option<&[Uuid]>,
-        _limit: i64,
+        repo_id: Uuid,
+        query: &str,
+        file_ids: Option<&[Uuid]>,
+        limit: i64,
     ) -> Result<Vec<Hit>> {
-        bail!("Relate keyword retrieval is not implemented")
+        let limit = search_limit(limit)?;
+        if limit == 0 || file_ids.is_some_and(<[Uuid]>::is_empty) {
+            return Ok(Vec::new());
+        }
+        let query = keyword_query(query)?;
+        if query.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut parameters = scope_params(repo_id, file_ids);
+        parameters.insert("words".into(), str_value(query));
+        let scope = if file_ids.is_some() {
+            " WHERE c.file_id IN $files"
+        } else {
+            ""
+        };
+        let statement = format!("MATCH (c:CodeChunk {{repo_id:$repo}}) SEARCH c IN (FULLTEXT INDEX code_words FOR $words LIMIT $window) SCORE AS score{scope} \
+            OPTIONAL MATCH (f:CodeFile {{id:c.file_id}}) RETURN properties(c), f.path, score ORDER BY score DESC,c.id");
+        self.read(|db| chunk_hits(&ranked_rows(db, &statement, parameters, limit)?, false))
     }
+
     async fn literal(
         &self,
-        _repo_id: Uuid,
-        _term: &str,
-        _file_ids: Option<&[Uuid]>,
-        _limit: i64,
+        repo_id: Uuid,
+        term: &str,
+        file_ids: Option<&[Uuid]>,
+        limit: i64,
     ) -> Result<Vec<Hit>> {
-        bail!("Relate literal retrieval is not implemented")
+        if search_limit(limit)? == 0
+            || term.trim().is_empty()
+            || file_ids.is_some_and(<[Uuid]>::is_empty)
+        {
+            return Ok(Vec::new());
+        }
+        let mut parameters = scope_params(repo_id, file_ids);
+        parameters.extend(params([
+            ("term", str_value(term.to_lowercase())),
+            ("limit", Value::Int(limit)),
+        ]));
+        let scope = if file_ids.is_some() {
+            "c.file_id IN $files AND "
+        } else {
+            ""
+        };
+        // Retain a small ordered list of IDs per file before loading excerpt
+        // bodies. Common substrings cannot fill the whole result with one file.
+        let statement=format!("MATCH (c:CodeChunk {{repo_id:$repo}}) OPTIONAL MATCH (f:CodeFile {{id:c.file_id}}) \
+            WITH c,f.path AS path WHERE {scope}(toLower(c.header) CONTAINS $term OR toLower(c.body) CONTAINS $term OR toLower(coalesce(path,'')) CONTAINS $term) \
+            ORDER BY toLower(path),path DESC,c.line_start,c.id \
+            WITH coalesce(path,c.id) AS partition,collect({{id:c.id,path:path,line:c.line_start}})[..2] AS hits \
+            UNWIND hits AS hit WITH hit ORDER BY toLower(hit.path),hit.path DESC,hit.line,hit.id LIMIT $limit \
+            MATCH (c:CodeChunk {{id:hit.id}}) RETURN properties(c),hit.path ORDER BY toLower(hit.path),hit.path DESC,hit.line,hit.id");
+        self.read(|db| {
+            let rows = db.query_with_params(&statement, parameters)?.rows;
+            rows.iter()
+                .map(|row| {
+                    Ok(Hit {
+                        chunk: decode(&row[0])?,
+                        path: path(&row[1])?,
+                        score: LITERAL_SCORE,
+                    })
+                })
+                .collect()
+        })
     }
+
     async fn communities_by_embedding(
         &self,
-        _repo_id: Uuid,
-        _model: &ModelRef,
-        _query: &[f32],
-        _limit: i64,
+        repo_id: Uuid,
+        model: &ModelRef,
+        query: &[f32],
+        limit: i64,
     ) -> Result<Vec<(Community, f32)>> {
-        bail!("Relate community retrieval is not implemented")
+        let limit = search_limit(limit)?;
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let kind = VectorKind::Summary;
+        let vector = query_vector(query, model)?;
+        let parameters = params([
+            ("repo", uuid_value(repo_id)),
+            ("model", str_value(model_key(model))),
+            ("query", vector),
+        ]);
+        let statement=format!("MATCH (c:CodeCommunity)-[:HAS_SUMMARY]->(e:{}) SEARCH e IN (VECTOR INDEX {} FOR $query WHERE e.repo_id=$repo AND e.model_key=$model LIMIT $window) SCORE AS score \
+            WHERE c.repo_id=$repo AND c.id=e.community_id AND c.summary_hash=e.summary_hash RETURN properties(c),score ORDER BY score DESC,c.id",kind.label(model.dimensions),kind.index_name(model.dimensions));
+        self.read(|db| {
+            if !kind.exists(db, model.dimensions)? {
+                return Ok(Vec::new());
+            }
+            ranked_rows(db, &statement, parameters, limit)?
+                .iter()
+                .map(|row| Ok((decode(&row[0])?, 2.0 * score(row)? - 1.0)))
+                .collect()
+        })
     }
-    async fn community_file_ids(&self, _community_ids: &[Uuid]) -> Result<Vec<Uuid>> {
-        bail!("Relate membership retrieval is not implemented")
+
+    async fn community_file_ids(&self, community_ids: &[Uuid]) -> Result<Vec<Uuid>> {
+        if community_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.read(|db| {
+            let rows=db.query_with_params("MATCH (c:CodeCommunity)-[:MEMBER]->(n:CodeNode) WHERE c.id IN $ids AND n.file_id IS NOT NULL RETURN DISTINCT n.file_id AS file ORDER BY file",params([("ids",ids(community_ids))]))?.rows;
+            rows.iter().map(|row|uuid(&row[0])).collect()
+        })
     }
-    async fn edges_for_nodes(&self, _repo_id: Uuid, _node_ids: &[Uuid]) -> Result<Vec<Edge>> {
-        bail!("Relate edge retrieval is not implemented")
+
+    async fn edges_for_nodes(&self, repo_id: Uuid, node_ids: &[Uuid]) -> Result<Vec<Edge>> {
+        if node_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.read_entities("MATCH (n:CodeNode)-[e:CODE_EDGE]-(:CodeNode) WHERE n.id IN $ids AND e.repo_id=$repo RETURN DISTINCT properties(e) AS edge ORDER BY edge.source_node_id,edge.target_node_id,edge.kind",params([("repo",uuid_value(repo_id)),("ids",ids(node_ids))]))
     }
-    async fn nodes_by_ids(&self, _node_ids: &[Uuid]) -> Result<Vec<Node>> {
-        bail!("Relate node retrieval is not implemented")
+
+    async fn nodes_by_ids(&self, node_ids: &[Uuid]) -> Result<Vec<Node>> {
+        if node_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.read_entities(
+            "MATCH (n:CodeNode) WHERE n.id IN $ids RETURN properties(n) ORDER BY toLower(n.stable_id),n.stable_id DESC,n.id",
+            params([("ids", ids(node_ids))]),
+        )
     }
-    async fn chunks_for_nodes(&self, _node_ids: &[Uuid]) -> Result<Vec<Chunk>> {
-        bail!("Relate chunk retrieval is not implemented")
+
+    async fn chunks_for_nodes(&self, node_ids: &[Uuid]) -> Result<Vec<Chunk>> {
+        if node_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.read_entities("MATCH (c:CodeChunk) WHERE c.node_id IN $ids RETURN properties(c) ORDER BY c.node_id,c.line_start,c.id",params([("ids",ids(node_ids))]))
     }
+
     async fn surfaces(
         &self,
-        _repo_id: Uuid,
-        _kinds: &[NodeKind],
-        _file_ids: Option<&[Uuid]>,
+        repo_id: Uuid,
+        kinds: &[NodeKind],
+        file_ids: Option<&[Uuid]>,
     ) -> Result<Vec<Node>> {
-        bail!("Relate surface retrieval is not implemented")
+        if kinds.is_empty() || file_ids.is_some_and(<[Uuid]>::is_empty) {
+            return Ok(Vec::new());
+        }
+        let scope = if file_ids.is_some() {
+            " AND n.file_id IN $files"
+        } else {
+            ""
+        };
+        let mut parameters = scope_params(repo_id, file_ids);
+        parameters.insert(
+            "kinds".into(),
+            list(kinds.iter().map(|kind| str_value(kind.as_str()))),
+        );
+        self.read_entities(&format!("MATCH (n:CodeNode {{repo_id:$repo}}) WHERE n.kind IN $kinds{scope} RETURN properties(n) ORDER BY n.kind,toLower(n.name),n.name DESC,toLower(n.stable_id),n.stable_id DESC"),parameters)
     }
-    async fn file_paths(&self, _file_ids: &[Uuid]) -> Result<Vec<(Uuid, String)>> {
-        bail!("Relate file retrieval is not implemented")
+
+    async fn file_paths(&self, file_ids: &[Uuid]) -> Result<Vec<(Uuid, String)>> {
+        if file_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.read(|db| {
+            let rows = db
+                .query_with_params(
+                    "MATCH (f:CodeFile) WHERE f.id IN $ids RETURN f.id,f.path ORDER BY toLower(f.path),f.path DESC,f.id",
+                    params([("ids", ids(file_ids))]),
+                )?
+                .rows;
+            rows.iter()
+                .map(|row| Ok((uuid(&row[0])?, path(&row[1])?)))
+                .collect()
+        })
     }
-    async fn graphql_fields(&self, _repo_id: Uuid, _coordinates: &[String]) -> Result<Vec<Node>> {
-        bail!("Relate GraphQL field retrieval is not implemented")
+
+    async fn graphql_fields(&self, repo_id: Uuid, coordinates: &[String]) -> Result<Vec<Node>> {
+        if coordinates.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.read_entities("MATCH (n:CodeNode {repo_id:$repo,kind:'field',metadata_language:'graphql'}) WHERE n.qualified_name IN $coordinates RETURN properties(n) ORDER BY toLower(n.stable_id),n.stable_id DESC",params([("repo",uuid_value(repo_id)),("coordinates",strings(coordinates))]))
     }
+
     async fn operations_selecting(
         &self,
-        _repo_id: Uuid,
-        _coordinates: &[String],
+        repo_id: Uuid,
+        coordinates: &[String],
     ) -> Result<Vec<Node>> {
-        bail!("Relate operation retrieval is not implemented")
+        if coordinates.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.read_entities("MATCH (n:CodeNode {repo_id:$repo,kind:'operation'}) WHERE ANY(coordinate IN $coordinates WHERE coordinate IN n.root_fields) RETURN properties(n) ORDER BY toLower(n.stable_id),n.stable_id DESC",params([("repo",uuid_value(repo_id)),("coordinates",strings(coordinates))]))
     }
 }
 
@@ -303,6 +631,457 @@ mod tests {
         assert_eq!(
             hits.iter().map(|h| h.chunk.id).collect::<Vec<_>>(),
             [id(1), id(3), id(6)]
+        );
+    }
+
+    #[tokio::test]
+    async fn empty_scopes_absent_models_and_query_syntax_are_safe() {
+        let (_dir, store) = fixture();
+        let model = model();
+        assert!(store
+            .semantic(id(100), &model, &VECTORS[0], Some(&[]), 10)
+            .await
+            .unwrap()
+            .is_empty());
+        let missing = ModelRef {
+            dimensions: 2,
+            ..model.clone()
+        };
+        assert!(store
+            .semantic(id(100), &missing, &VECTORS[0][..2], None, 10)
+            .await
+            .unwrap()
+            .is_empty());
+        assert!(store
+            .semantic(id(100), &model, &VECTORS[0][..2], None, 10)
+            .await
+            .is_err());
+        assert!(store
+            .keyword(id(100), "\" +? [] OR /", None, 10)
+            .await
+            .unwrap()
+            .is_empty());
+        for query in [
+            "zebraMango",
+            "zebra_mango",
+            "ZebraMango OR",
+            "zebra_the_mango",
+        ] {
+            let hits = store.keyword(id(100), query, None, 10).await.unwrap();
+            assert!(
+                hits.iter().any(|hit| hit.chunk.id == id(6)),
+                "{query}: {hits:?}"
+            );
+            assert!(hits.iter().all(|hit| hit.chunk.repo_id == id(100)));
+        }
+        assert!(store
+            .literal(id(100), "needle", Some(&[]), 10)
+            .await
+            .unwrap()
+            .is_empty());
+        let paths = store.literal(id(100), "SRC/A.RS", None, 10).await.unwrap();
+        assert_eq!(
+            paths.iter().map(|h| h.chunk.id).collect::<Vec<_>>(),
+            [id(1), id(2)]
+        );
+    }
+
+    fn graph_node(
+        number: u128,
+        repo: u128,
+        file: u128,
+        kind: NodeKind,
+        stable: &str,
+        metadata: serde_json::Value,
+    ) -> Node {
+        Node {
+            id: id(number),
+            repo_id: id(repo),
+            file_id: Some(id(file)),
+            kind,
+            stable_id: stable.into(),
+            name: stable.into(),
+            signature: None,
+            doc: None,
+            line_start: Some(1),
+            line_end: Some(2),
+            metadata,
+        }
+    }
+    fn community(number: u128, repo: u128, label: &str) -> Community {
+        Community {
+            id: id(number),
+            repo_id: id(repo),
+            label: label.into(),
+            member_count: 2,
+            summary: Some(label.into()),
+            summary_hash: Some(hash::sha256_hex(label)),
+            top_members: vec![label.into()],
+            files: vec!["src/a.rs".into()],
+        }
+    }
+    fn graph_fixture(
+        store: &RelateStore,
+    ) -> (Vec<Node>, Vec<Edge>, Vec<Community>, Vec<(Uuid, Uuid)>) {
+        use crate::adapters::relate_store::{edge_row, node_row, to_row};
+        use crate::domain::model::EdgeKind;
+        let nodes = vec![
+            graph_node(
+                301,
+                100,
+                101,
+                NodeKind::Field,
+                "gql:Mutation.createLab",
+                json!({"language":"graphql","qualified_name":"Mutation.createLab","data":{"large":u64::MAX}}),
+            ),
+            graph_node(
+                302,
+                100,
+                102,
+                NodeKind::Operation,
+                "gql:createLabOperation",
+                json!({"root_fields":["Mutation.createLab","Query.other"]}),
+            ),
+            graph_node(
+                303,
+                100,
+                101,
+                NodeKind::Resolver,
+                "resolver:createLab",
+                json!({"language":"typescript"}),
+            ),
+            graph_node(304, 100, 101, NodeKind::EnvVar, "env:API_URL", json!({})),
+            graph_node(305, 100, 102, NodeKind::HttpRoute, "route:/labs", json!({})),
+            graph_node(
+                306,
+                200,
+                201,
+                NodeKind::Field,
+                "gql:Mutation.createLab",
+                json!({"language":"graphql","qualified_name":"Mutation.createLab"}),
+            ),
+        ];
+        let edges = vec![
+            Edge {
+                id: id(350),
+                repo_id: id(100),
+                source_node_id: id(302),
+                target_node_id: id(301),
+                kind: EdgeKind::Queries,
+                confidence: 1.0,
+            },
+            Edge {
+                id: id(351),
+                repo_id: id(100),
+                source_node_id: id(303),
+                target_node_id: id(301),
+                kind: EdgeKind::Resolves,
+                confidence: 1.0,
+            },
+        ];
+        let communities = vec![
+            community(401, 100, "stale summary"),
+            community(402, 100, "current feature"),
+            community(403, 100, "another feature"),
+            community(404, 200, "foreign feature"),
+        ];
+        let members = vec![
+            (id(402), id(301)),
+            (id(402), id(302)),
+            (id(403), id(301)),
+            (id(403), id(303)),
+            (id(404), id(306)),
+        ];
+        let model = model();
+        store
+            .ensure_vector_index(VectorKind::Summary, model.dimensions)
+            .unwrap();
+        store.write(|c|{
+            for node in &nodes {c.query_with_params("CREATE (n:CodeNode) SET n += $row",params([("row",node_row(node)?)]))?;}
+            for edge in &edges {c.query_with_params("MATCH (a:CodeNode {id:$source}),(b:CodeNode {id:$target}) CREATE (a)-[e:CODE_EDGE]->(b) SET e += $row",params([("source",uuid_value(edge.source_node_id)),("target",uuid_value(edge.target_node_id)),("row",edge_row(edge)?)]))?;}
+            for chunk_number in [2,3,4] {c.query_with_params("MATCH (k:CodeChunk {id:$id}) SET k.node_id=$node",params([("id",uuid_value(id(chunk_number))),("node",uuid_value(id(303)))]))?;}
+            for (index,community) in communities.iter().enumerate(){
+                c.query_with_params("CREATE (n:CodeCommunity) SET n += $row",params([("row",to_row(community)?)]))?;
+                let row=value_map(params([("key",uuid_value(community.id)),("community_id",uuid_value(community.id)),("repo_id",uuid_value(community.repo_id)),("model_key",str_value(model_key(&model))),("provider",str_value(&model.provider)),("model_id",str_value(&model.model_id)),("dimensions",Value::Int(model.dimensions as i64)),("summary_hash",str_value(if index==0{"obsolete"}else{community.summary_hash.as_deref().unwrap()}))]));
+                c.query_with_params(&format!("MATCH (n:CodeCommunity {{id:$id}}) CREATE (e:CodeSummaryEmbedding:{}) SET e += $row,e.embedding=vector($vector,{},FLOAT32) CREATE (n)-[:HAS_SUMMARY]->(e)",VectorKind::Summary.label(model.dimensions),model.dimensions),params([("id",uuid_value(community.id)),("row",row),("vector",vector_value(&VECTORS[[0,2,1,0][index]])?)]))?;
+            }
+            for (community,node) in &members {c.query_with_params("MATCH (c:CodeCommunity {id:$community}),(n:CodeNode {id:$node}) CREATE (c)-[:MEMBER]->(n)",params([("community",uuid_value(*community)),("node",uuid_value(*node))]))?;}
+            Ok(())
+        }).unwrap();
+        (nodes, edges, communities, members)
+    }
+
+    #[tokio::test]
+    async fn community_routing_and_every_graph_lookup_preserve_scope_and_metadata() {
+        let (_dir, store) = fixture();
+        let (nodes, edges, communities, _) = graph_fixture(&store);
+        let routed = store
+            .communities_by_embedding(id(100), &model(), &VECTORS[0], 1)
+            .await
+            .unwrap();
+        assert_eq!(routed[0].0, communities[1]);
+        assert!((routed[0].1 - 0.9711789).abs() < 1e-6);
+        assert_eq!(
+            store.community_file_ids(&[id(402), id(403)]).await.unwrap(),
+            [id(101), id(102)]
+        );
+        assert_eq!(
+            store
+                .edges_for_nodes(id(100), &[id(301), id(302)])
+                .await
+                .unwrap(),
+            edges
+        );
+        assert!(store
+            .edges_for_nodes(id(200), &[id(301)])
+            .await
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            store.nodes_by_ids(&[id(301)]).await.unwrap(),
+            [nodes[0].clone()]
+        );
+        assert_eq!(
+            store
+                .chunks_for_nodes(&[id(303)])
+                .await
+                .unwrap()
+                .iter()
+                .map(|c| c.id)
+                .collect::<Vec<_>>(),
+            [id(2), id(3), id(4)]
+        );
+        assert_eq!(
+            store
+                .surfaces(
+                    id(100),
+                    &[NodeKind::EnvVar, NodeKind::HttpRoute],
+                    Some(&[id(101)])
+                )
+                .await
+                .unwrap(),
+            [nodes[3].clone()]
+        );
+        assert_eq!(
+            store.file_paths(&[id(102), id(101)]).await.unwrap(),
+            [
+                (id(101), "src/a.rs".to_string()),
+                (id(102), "src/b.rs".to_string())
+            ]
+        );
+        let coordinates = ["Mutation.createLab".to_string()];
+        assert_eq!(
+            store.graphql_fields(id(100), &coordinates).await.unwrap(),
+            [nodes[0].clone()]
+        );
+        assert_eq!(
+            store
+                .operations_selecting(id(100), &coordinates)
+                .await
+                .unwrap(),
+            [nodes[1].clone()]
+        );
+    }
+
+    #[tokio::test]
+    async fn native_and_pg_search_contracts_match_on_real_databases() {
+        use crate::adapters::postgres::Postgres;
+        use crate::adapters::relate_store::vector_f32;
+        use crate::domain::model::{IndexBundle, Repo};
+        use crate::ports::{community_store::CommunityStore, index_store::IndexStore};
+        let Ok(url) = std::env::var("CHAOS_RELATE_SEARCH_PG_URL") else {
+            return;
+        };
+        // This test seeds fixed IDs in a dedicated disposable comparison DB.
+        assert!(
+            url.rsplit('/')
+                .next()
+                .unwrap_or_default()
+                .starts_with("chaos_relate_search_test"),
+            "use the dedicated Relate search comparison database"
+        );
+        let pg = Postgres::connect(&url).await.unwrap();
+        pg.migrate(true).await.unwrap();
+        let (_dir, store) = fixture();
+        let (nodes, edges, communities, members) = graph_fixture(&store);
+        let files: Vec<SourceFile> = store
+            .read_entities("MATCH (f:CodeFile) RETURN properties(f)", params([]))
+            .unwrap();
+        let chunks: Vec<Chunk> = store
+            .read_entities("MATCH (c:CodeChunk) RETURN properties(c)", params([]))
+            .unwrap();
+        for repo_id in [id(100), id(200)] {
+            let repo = Repo {
+                id: repo_id,
+                name: "comparison".into(),
+                root_path: format!("/scratch/{repo_id}"),
+                commit_sha: None,
+                worktree_paths: None,
+                listing_rules: None,
+            };
+            pg.upsert_repo(&repo).await.unwrap();
+            let bundle = IndexBundle {
+                files: files
+                    .iter()
+                    .filter(|f| f.repo_id == repo_id)
+                    .cloned()
+                    .collect(),
+                nodes: nodes
+                    .iter()
+                    .filter(|n| n.repo_id == repo_id)
+                    .cloned()
+                    .collect(),
+                edges: edges
+                    .iter()
+                    .filter(|e| e.repo_id == repo_id)
+                    .cloned()
+                    .collect(),
+                chunks: chunks
+                    .iter()
+                    .filter(|c| c.repo_id == repo_id)
+                    .cloned()
+                    .collect(),
+            };
+            pg.replace_repo(repo_id, &bundle).await.unwrap();
+            let selected = communities
+                .iter()
+                .filter(|community| community.repo_id == repo_id)
+                .cloned()
+                .collect::<Vec<_>>();
+            let selected_members = members
+                .iter()
+                .filter(|(community_id, _)| selected.iter().any(|c| c.id == *community_id))
+                .copied()
+                .collect::<Vec<_>>();
+            pg.replace_communities(repo_id, &selected, &selected_members)
+                .await
+                .unwrap();
+        }
+        let vectors=store.read(|db| {
+            let rows=db.query("MATCH (e:CodeEmbedding) RETURN e.chunk_id,e.provider,e.model_id,e.dimensions,e.content_hash,e.embedding")?.rows;
+            rows.iter().map(|row|Ok((uuid(&row[0])?,ModelRef{provider:row[1].as_string().context("provider")?.into(),model_id:row[2].as_string().context("model")?.into(),dimensions:usize::try_from(row[3].as_int().context("dimensions")?)?},row[4].as_string().context("hash")?.to_owned(),vector_f32(&row[5])?.to_vec()))).collect::<Result<Vec<_>>>()
+        }).unwrap();
+        for (chunk, model, hash, vector) in vectors {
+            pg.save_embeddings(&model, &[(chunk, hash, vector)])
+                .await
+                .unwrap();
+        }
+        // The stale summary is absent from PG's current summary row. Native
+        // still holds that stale derivative and must exclude it before LIMIT.
+        for (community, vector) in [(402, 2), (403, 1), (404, 0)] {
+            pg.save_summary_embedding(id(community), &model(), &VECTORS[vector])
+                .await
+                .unwrap();
+        }
+        let same_hits = |native: Vec<Hit>, postgres: Vec<Hit>| {
+            assert_eq!(native.len(), postgres.len());
+            for (a, b) in native.iter().zip(postgres.iter()) {
+                assert_eq!(a.chunk, b.chunk);
+                assert_eq!(a.path, b.path);
+                assert!(
+                    (a.score - b.score).abs() < 2e-6,
+                    "{} != {}",
+                    a.score,
+                    b.score
+                );
+            }
+        };
+        for scope in [None, Some(vec![id(101)]), Some(vec![id(102)]), Some(vec![])] {
+            for limit in [1, 3, 10] {
+                for query in [&VECTORS[0], &VECTORS[2]] {
+                    same_hits(
+                        store
+                            .semantic(id(100), &model(), query, scope.as_deref(), limit)
+                            .await
+                            .unwrap(),
+                        pg.semantic(id(100), &model(), query, scope.as_deref(), limit)
+                            .await
+                            .unwrap(),
+                    );
+                }
+                same_hits(
+                    store
+                        .literal(id(100), "needle_%\\", scope.as_deref(), limit)
+                        .await
+                        .unwrap(),
+                    pg.literal(id(100), "needle_%\\", scope.as_deref(), limit)
+                        .await
+                        .unwrap(),
+                );
+            }
+        }
+        // BM25 differs from ts_rank_cd; compare exact identifier candidates
+        // with enough room for the complete fixture, without asserting equal scores.
+        for query in ["zebraMango", "zebra_mango", "routeAudit"] {
+            let a = store.keyword(id(100), query, None, 20).await.unwrap();
+            let b = pg.keyword(id(100), query, None, 20).await.unwrap();
+            let keys = |hits: Vec<Hit>| {
+                hits.into_iter()
+                    .map(|h| h.chunk.id)
+                    .collect::<std::collections::BTreeSet<_>>()
+            };
+            assert_eq!(keys(a), keys(b), "keyword candidates for {query}");
+        }
+        let a = store
+            .communities_by_embedding(id(100), &model(), &VECTORS[0], 10)
+            .await
+            .unwrap();
+        let b = pg
+            .communities_by_embedding(id(100), &model(), &VECTORS[0], 10)
+            .await
+            .unwrap();
+        assert_eq!(a.len(), b.len());
+        for (one, two) in a.iter().zip(b.iter()) {
+            assert_eq!(one.0, two.0);
+            assert!((one.1 - two.1).abs() < 2e-6);
+        }
+        let coordinates = ["Mutation.createLab".to_owned()];
+        assert_eq!(
+            store.community_file_ids(&[id(402), id(403)]).await.unwrap(),
+            pg.community_file_ids(&[id(402), id(403)]).await.unwrap()
+        );
+        assert_eq!(
+            store
+                .edges_for_nodes(id(100), &[id(301), id(302)])
+                .await
+                .unwrap(),
+            pg.edges_for_nodes(id(100), &[id(301), id(302)])
+                .await
+                .unwrap()
+        );
+        assert_eq!(
+            store.nodes_by_ids(&[id(301), id(302)]).await.unwrap(),
+            pg.nodes_by_ids(&[id(301), id(302)]).await.unwrap()
+        );
+        assert_eq!(
+            store.chunks_for_nodes(&[id(303)]).await.unwrap(),
+            pg.chunks_for_nodes(&[id(303)]).await.unwrap()
+        );
+        assert_eq!(
+            store
+                .surfaces(id(100), &[NodeKind::EnvVar, NodeKind::HttpRoute], None)
+                .await
+                .unwrap(),
+            pg.surfaces(id(100), &[NodeKind::EnvVar, NodeKind::HttpRoute], None)
+                .await
+                .unwrap()
+        );
+        assert_eq!(
+            store.file_paths(&[id(101), id(102)]).await.unwrap(),
+            pg.file_paths(&[id(101), id(102)]).await.unwrap()
+        );
+        assert_eq!(
+            store.graphql_fields(id(100), &coordinates).await.unwrap(),
+            pg.graphql_fields(id(100), &coordinates).await.unwrap()
+        );
+        assert_eq!(
+            store
+                .operations_selecting(id(100), &coordinates)
+                .await
+                .unwrap(),
+            pg.operations_selecting(id(100), &coordinates)
+                .await
+                .unwrap()
         );
     }
 }
