@@ -333,7 +333,9 @@ async fn apply(
         ));
     }
 
-    out.chunks_embedded = embed_missing(deps, repo.id, &mut log.provenance).await?;
+    let embedded = embed_missing(deps, repo.id, &mut log.provenance).await?;
+    out.chunks_embedded = embedded.count;
+    out.chunks += embedded.added_chunks;
 
     let hier = rebuild_hierarchy(deps, repo.id).await?;
     let after: HashMap<_, _> = hier

@@ -265,6 +265,126 @@ fn truncate_chars(s: &str, max: usize) -> String {
     s[..floor_char(s, max)].to_string()
 }
 
+/// Source fragment within a joined `file_head` body. Synthetic gap separators
+/// between fragments are deliberately outside these ranges.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct SourceSpan {
+    pub start: usize,
+    pub end: usize,
+    pub line_start: i32,
+}
+
+/// Split a rejected source chunk into two smaller inputs. Keep the original
+/// contextual header, exact code and char boundaries. Joined file heads use
+/// their fragment map so line ranges never assume omitted code was present.
+pub fn split_rejected(
+    chunk: &crate::domain::model::Chunk,
+) -> Option<[crate::domain::model::Chunk; 2]> {
+    use crate::domain::model::ChunkKind;
+    let mut spans: Vec<SourceSpan> = match chunk.metadata.get("source_spans") {
+        Some(value) => serde_json::from_value(value.clone()).ok()?,
+        None => {
+            if chunk.kind == ChunkKind::FileHead
+                && chunk.metadata.get("ranges").and_then(|n| n.as_u64()) != Some(1)
+            {
+                return None;
+            }
+            vec![SourceSpan {
+                start: 0,
+                end: chunk.body.len(),
+                line_start: chunk.line_start?,
+            }]
+        }
+    };
+    if spans.is_empty()
+        || spans.first()?.start != 0
+        || spans.last()?.end != chunk.body.len()
+        || spans.windows(2).any(|pair| pair[0].end > pair[1].start)
+        || spans.iter().any(|s| {
+            s.start >= s.end
+                || s.end > chunk.body.len()
+                || !chunk.body.is_char_boundary(s.start)
+                || !chunk.body.is_char_boundary(s.end)
+        })
+    {
+        return None;
+    }
+    if spans.len() == 1 {
+        let span = spans.pop()?;
+        let text = &chunk.body[span.start..span.end];
+        let middle = floor_char(text, text.len() / 2).max(next_char(text, 0));
+        if middle == 0 || middle == text.len() {
+            return None;
+        }
+        // Prefer a nearby complete source line; never peel off tiny lines
+        // repeatedly just because the input contains long lines.
+        let lower = floor_char(text, text.len() / 4);
+        let upper = floor_char(text, text.len() * 3 / 4);
+        let cut = text[lower..upper]
+            .rfind('\n')
+            .map(|i| lower + i + 1)
+            .unwrap_or(middle);
+        let left = SourceSpan {
+            start: span.start,
+            end: span.start + cut,
+            line_start: span.line_start,
+        };
+        let right = SourceSpan {
+            start: left.end,
+            end: span.end,
+            line_start: span.line_start
+                + text[..cut].bytes().filter(|b| *b == b'\n').count() as i32,
+        };
+        spans.extend([left, right]);
+    }
+    let pivot = spans.len() / 2;
+    let make = |parts: &[SourceSpan], side: usize| {
+        let start = parts.first()?.start;
+        let last = parts.last()?;
+        let end = last.end;
+        let body = chunk.body.get(start..end)?.to_string();
+        if body.is_empty() || body.len() >= chunk.body.len() {
+            return None;
+        }
+        let mut child = chunk.clone();
+        child.body = body;
+        if child.kind != ChunkKind::FileHead {
+            child.kind = ChunkKind::Part;
+        }
+        child.line_start = Some(parts.first()?.line_start);
+        child.line_end = Some(
+            last.line_start
+                + chunk.body[last.start..last.end]
+                    .trim_end()
+                    .bytes()
+                    .filter(|b| *b == b'\n')
+                    .count() as i32,
+        );
+        child.content_hash = content_hash(&child.header, &child.body);
+        child.id = crate::domain::hash::scoped_id(
+            chunk.id,
+            &format!("context:{side}:{}", child.content_hash),
+        );
+        if !child.metadata.is_object() {
+            child.metadata = serde_json::json!({});
+        }
+        child.metadata["context_split"] = serde_json::json!(true);
+        if chunk.kind == ChunkKind::FileHead {
+            let relative: Vec<_> = parts
+                .iter()
+                .map(|span| SourceSpan {
+                    start: span.start - start,
+                    end: span.end - start,
+                    line_start: span.line_start,
+                })
+                .collect();
+            child.metadata["source_spans"] = serde_json::json!(relative);
+        }
+        Some(child)
+    };
+    Some([make(&spans[..pivot], 0)?, make(&spans[pivot..], 1)?])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

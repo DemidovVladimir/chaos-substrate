@@ -56,6 +56,9 @@ impl<E: Embedder + ?Sized> Embedder for Arc<E> {
     fn dimensions(&self) -> usize {
         (**self).dimensions()
     }
+    fn model_ref(&self) -> ModelRef {
+        (**self).model_ref()
+    }
     async fn embed(&self, input: &str) -> Result<Vec<f32>> {
         (**self).embed(input).await
     }

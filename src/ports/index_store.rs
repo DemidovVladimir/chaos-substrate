@@ -77,5 +77,15 @@ pub trait IndexStore: Send + Sync {
         rows: &[(Uuid, String, Vec<f32>)],
     ) -> Result<()>;
 
+    /// Atomically replace a context-rejected chunk with smaller source chunks
+    /// and their complete embeddings. Refuse replacement if the original no
+    /// longer exists with the same content hash.
+    async fn replace_rejected_chunk(
+        &self,
+        original: &Chunk,
+        model: &ModelRef,
+        replacements: &[(Chunk, Vec<f32>)],
+    ) -> Result<()>;
+
     async fn count_chunks(&self, repo_id: Uuid) -> Result<i64>;
 }

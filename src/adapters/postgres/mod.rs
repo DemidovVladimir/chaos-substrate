@@ -802,6 +802,112 @@ mod tests {
             .unwrap()
             .is_empty());
 
+        // Upgrade an existing Ollama index. Its old vector is retained but
+        // the strict model has a miss, and completion must run again.
+        let original = b3.chunks[0].clone();
+        let legacy_model = crate::domain::model::ModelRef {
+            provider: "ollama".into(),
+            model_id: "embeddinggemma".into(),
+            dimensions: 3,
+        };
+        let strict_model = crate::domain::model::ModelRef {
+            model_id: "embeddinggemma#chaos-strict-v1".into(),
+            ..legacy_model.clone()
+        };
+        pg.save_embeddings(
+            &legacy_model,
+            &[(
+                original.id,
+                original.content_hash.clone(),
+                vec![1.0, 0.0, 0.0],
+            )],
+        )
+        .await
+        .unwrap();
+        pg.set_repo_stamp(repo.id, Some("xyz"), &[], "v2")
+            .await
+            .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../../migrations/004_strict_embeddings.sql"
+        ))
+        .execute(&pg.pool)
+        .await
+        .unwrap();
+        assert!(pg
+            .find_repo(&repo.root_path)
+            .await
+            .unwrap()
+            .unwrap()
+            .worktree_paths
+            .is_none());
+        assert!(pg
+            .chunks_missing_embeddings(repo.id, &legacy_model)
+            .await
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            pg.chunks_missing_embeddings(repo.id, &strict_model)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        let mut left = original.clone();
+        left.id = Uuid::new_v4();
+        left.body = "fn alpha() {".into();
+        left.content_hash = crate::domain::chunking::content_hash(&left.header, &left.body);
+        let mut right = left.clone();
+        right.id = Uuid::new_v4();
+        right.body = " changed }".into();
+        right.content_hash = crate::domain::chunking::content_hash(&right.header, &right.body);
+        let invalid = [
+            (left.clone(), vec![1.0, 0.0, 0.0]),
+            (right.clone(), vec![0.5]),
+        ];
+        assert!(pg
+            .replace_rejected_chunk(&original, &strict_model, &invalid)
+            .await
+            .is_err());
+        // The failed replacement rolled the deletion and insertion back.
+        assert_eq!(pg.count_chunks(repo.id).await.unwrap(), 1);
+        assert!(pg
+            .chunks_missing_embeddings(repo.id, &legacy_model)
+            .await
+            .unwrap()
+            .is_empty());
+        let valid = [
+            (left, vec![1.0, 0.0, 0.0]),
+            (right.clone(), vec![0.0, 1.0, 0.0]),
+        ];
+        pg.replace_rejected_chunk(&original, &strict_model, &valid)
+            .await
+            .unwrap();
+        assert_eq!(pg.count_chunks(repo.id).await.unwrap(), 2);
+        assert!(pg
+            .chunks_missing_embeddings(repo.id, &strict_model)
+            .await
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            pg.keyword(repo.id, "changed", None, 5).await.unwrap()[0]
+                .chunk
+                .id,
+            right.id
+        );
+        assert_eq!(
+            pg.semantic(repo.id, &strict_model, &[0.0, 1.0, 0.0], None, 5)
+                .await
+                .unwrap()[0]
+                .chunk
+                .id,
+            right.id
+        );
+        assert!(pg
+            .replace_rejected_chunk(&original, &strict_model, &valid)
+            .await
+            .is_err());
+        assert_eq!(pg.count_chunks(repo.id).await.unwrap(), 2);
+
         // ABI kinds round-trip: the store parses `abi` files, nodes and `uses_abi` edges.
         let abi_repo = Repo {
             id: Uuid::new_v4(),

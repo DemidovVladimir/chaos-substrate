@@ -126,13 +126,27 @@ The server exposes exactly `chaos_index`, `chaos_reindex`, `chaos_add`, `chaos_f
 Every symbol tree-sitter extracts becomes one chunk: a short `//` context header (path, language,
 line range, enclosing container, module, kind, name, what it uses and calls, the first line of its
 doc comment) followed by the symbol body. The header is what makes a chunk retrievable on its own
-and is part of its content hash. A unit larger than 6000 characters is split along its AST child
-statements into segments of at least 400 characters; adjacent segments are embedded with the
+and is part of its content hash. A unit larger than 6000 UTF-8 bytes is split along its AST child
+statements into segments of at least 400 bytes; adjacent segments are embedded with the
 configured encoder and merged while their cosine similarity is at least 0.82 and the merge stays
-under 4500 characters, so parts follow meaning rather than a fixed line count. If the embedder
+under 4500 bytes, so parts follow meaning rather than a fixed line count. If the embedder
 fails, the unit falls back to a plain line split. Each file also gets one `file_head` chunk for
-imports and top-level statements no symbol owns; a head over 1500 characters becomes `part i/n`
+imports and top-level statements no symbol owns; a head over 1500 bytes becomes `part i/n`
 chunks (a test file keeps only the first).
+
+The byte caps guide chunk construction. The embedding provider enforces its own token budget:
+Ollama requests use `truncate: false`. A context-rejected batch is narrowed to the offending
+input. Its source is split at UTF-8 and nearby source-line boundaries, retaining the context
+header and precise line ranges, and the smaller chunks and complete vectors replace that chunk
+in one database transaction. Joined file heads record fragment positions for this purpose.
+A provider failure or an indivisible oversized input leaves the indexing run incomplete for
+retry, without accepting a truncated vector.
+
+After upgrading from an earlier Ollama index, run `chaos migrate` and `chaos reindex` for each
+indexed repository. The strict embedding model key is versioned separately from the model name
+sent to Ollama. Migration marks affected stamps incomplete so earlier truncating vectors cannot
+be reused by the new code. A legacy joined file head without fragment positions can be recreated
+with `chaos reindex --force` if it exceeds the provider context limit.
 
 ## Generated pages
 

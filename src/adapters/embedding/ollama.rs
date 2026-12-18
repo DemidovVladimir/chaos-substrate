@@ -2,6 +2,7 @@
 
 use super::{http_client, post_json_with_retry, validate_dimensions};
 use crate::adapters::config::EmbeddingConfig;
+use crate::domain::model::ModelRef;
 use crate::ports::embedder::Embedder;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -41,6 +42,7 @@ impl OllamaEmbedder {
 struct Request<'a> {
     model: &'a str,
     input: &'a [String],
+    truncate: bool,
 }
 
 #[derive(Deserialize)]
@@ -75,6 +77,14 @@ impl Embedder for OllamaEmbedder {
         self.dimensions
     }
 
+    fn model_ref(&self) -> ModelRef {
+        ModelRef {
+            provider: self.provider().into(),
+            model_id: format!("{}#chaos-strict-v1", self.model_id()),
+            dimensions: self.dimensions(),
+        }
+    }
+
     async fn embed(&self, input: &str) -> Result<Vec<f32>> {
         Ok(self.embed_batch(&[input.to_string()]).await?.remove(0))
     }
@@ -90,6 +100,7 @@ impl Embedder for OllamaEmbedder {
             &Request {
                 model: &self.model,
                 input: inputs,
+                truncate: false,
             },
             "Ollama",
         )
@@ -109,6 +120,7 @@ mod tests {
         let json = serde_json::to_value(Request {
             model: "m",
             input: &inputs,
+            truncate: false,
         })
         .unwrap();
         assert_eq!(
