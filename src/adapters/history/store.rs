@@ -1082,6 +1082,43 @@ mod tests {
     }
 
     #[test]
+    fn history_refuses_a_code_graph_without_touching_it() -> Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let path = scratch.path().join("code.rl");
+        let code = crate::adapters::relate_store::RelateStore::open(&path, true)?;
+        code.write(|c| {
+            c.query("CREATE (:CodeNode {id:'synthetic-node'})")?;
+            Ok(())
+        })?;
+        drop(code);
+        let original = fs::read(&path)?;
+        assert!(
+            RelateHistoryStore::open(&path).is_err(),
+            "history must reject a code graph"
+        );
+        assert_eq!(fs::read(&path)?, original);
+
+        // A file may have been absent at configuration time and replaced
+        // afterward. Validate the current snapshot at every read/write.
+        let later = scratch.path().join("history.rl");
+        let history = RelateHistoryStore::open(&later)?;
+        fs::copy(&path, &later)?;
+        assert!(history.checkpoint("team/infra").is_err());
+        assert!(history
+            .search(
+                &HistoryQuery::Title {
+                    query: "code".into(),
+                    repository: None
+                },
+                1
+            )
+            .is_err());
+        assert!(history.apply(&batch()).is_err());
+        assert_eq!(fs::read(&later)?, original);
+        Ok(())
+    }
+
+    #[test]
     fn history_retry_roles_reachability_and_observed_source_paths() -> Result<()> {
         let scratch = tempfile::tempdir()?;
         let store = RelateHistoryStore::open(scratch.path().join("history.rl"))?;
