@@ -85,6 +85,17 @@ directory.
 
 CLI-only plumbing: `migrate [--reset]`, `doctor`, `mcp`, `help`.
 
+For a feature question containing a standalone identifier such as
+`initializeAccount`, `_validateUserOp` or `replace_repo`, both storage backends
+look up case-sensitive graph declarations across the repository. Up to four
+distinct identifiers are considered, with up to three matching declarations
+per identifier. The earliest code chunk of each selected declaration leads
+the excerpts with `why: ["declaration", ...]`. Matching source files also
+enter the hybrid retrieval scope. Distinct declarations with the same name
+remain separate, and source paths precede test and fixture paths among the
+bounded candidates. An existing GraphQL entry keeps its separate trace
+behavior. Declaration excerpts use the ordinary response token budget.
+
 Terms used throughout: a **chunk** is one unit of code (usually one function/type) stored with a
 context header and an embedding; a **community** (also called a *feature*) is a cluster of
 symbols that call and import each other more than they touch the rest of the graph; a
