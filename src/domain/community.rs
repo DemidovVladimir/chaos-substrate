@@ -153,7 +153,7 @@ pub fn detect(repo_id: Uuid, nodes: &[Node], edges: &[Edge]) -> Detection {
         .iter()
         .map(|m| build_community(repo_id, &indexed, m, &base.degree))
         .collect();
-    communities.sort_by(|a, b| a.id.cmp(&b.id));
+    communities.sort_by_key(|a| a.id);
     Detection {
         communities,
         modularity,
@@ -202,7 +202,7 @@ fn consolidate_tiny_communities(
         adj[b].push((a, w));
     }
     for list in &mut adj {
-        list.sort_by(|x, y| x.0.cmp(&y.0));
+        list.sort_by_key(|x| x.0);
     }
     let path = |i: usize| node_path(&indexed[i].stable_id);
     let sid = |i: usize| indexed[i].stable_id.as_str();

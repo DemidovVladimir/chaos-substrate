@@ -641,7 +641,7 @@ pub async fn feature(
             .context("chunks for nodes")?
     };
     expansion.retain(|c| !fused_chunk_ids.contains(&c.id));
-    expansion.sort_by(|a, b| a.id.cmp(&b.id));
+    expansion.sort_by_key(|a| a.id);
     expansion.dedup_by(|a, b| a.id == b.id);
     // Keep the expansion in edge order (deterministic), capped.
     let rank: HashMap<Uuid, usize> = others.iter().enumerate().map(|(i, n)| (*n, i)).collect();
