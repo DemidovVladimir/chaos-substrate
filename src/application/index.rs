@@ -836,6 +836,58 @@ pub async fn index(deps: Deps<'_>, root: &Path, opts: IndexOptions) -> Result<In
     Ok(report)
 }
 
+/// Check whether a complete published index already matches the requested
+/// checkout, indexing rules and current model. This path performs no writes.
+pub async fn reindex_if_current(
+    deps: Deps<'_>,
+    root: &Path,
+    opts: &IndexOptions,
+) -> Result<Option<IndexReport>> {
+    if opts.force || opts.dry_run {
+        return Ok(None);
+    }
+    let ident = identify(root)?;
+    let Some(existing) = deps.store.find_repo(&ident.root_path).await? else {
+        return Ok(None);
+    };
+    let head = deps.vcs.head_sha(&ident.root).unwrap_or(None);
+    current_reindex(deps, &ident, &existing, opts, &head).await
+}
+
+async fn current_reindex(
+    deps: Deps<'_>,
+    ident: &RepoIdentity,
+    existing: &Repo,
+    opts: &IndexOptions,
+    head: &Option<String>,
+) -> Result<Option<IndexReport>> {
+    let clean = deps.vcs.is_clean(&ident.root).unwrap_or(false);
+    let rules = opts.listing_rules();
+    if head.is_some()
+        && head == &existing.commit_sha
+        && clean
+        && existing.worktree_paths.as_ref().is_some_and(Vec::is_empty)
+        && existing.listing_rules.as_deref() == Some(rules.as_str())
+        && !needs_embeddings(deps, existing.id).await?
+    {
+        tracing::info!(repo = %ident.root_path, "reindex skipped: HEAD is the stamp and nothing is uncommitted");
+        return Ok(Some(IndexReport {
+            repo: ident.root_path.clone(),
+            skipped: true,
+            provenance: vec![Breadcrumb::new(
+                source::GIT,
+                "head_sha",
+                format!(
+                    "HEAD {} equals the stamped commit, the worktree is clean, nothing was uncommitted at the stamp and the indexing rules (skip_dirs, languages, chunking) are unchanged; nothing to do (after a Chaos upgrade that changes extraction, use force)",
+                    head.as_deref().unwrap_or_default()
+                ),
+            )],
+            ..Default::default()
+        }));
+    }
+    Ok(None)
+}
+
 /// Bring the index up to HEAD. A no-op when HEAD is the stamped commit, the
 /// worktree is clean, nothing was uncommitted at the stamp and the listing
 /// rules are the stamped ones. Otherwise the git delta from the stamp is
@@ -854,29 +906,8 @@ pub async fn reindex(deps: Deps<'_>, root: &Path, opts: IndexOptions) -> Result<
         return index(deps, root, opts).await;
     };
     let head = deps.vcs.head_sha(&ident.root).unwrap_or(None);
-    let clean = deps.vcs.is_clean(&ident.root).unwrap_or(false);
-    let rules = opts.listing_rules();
-    if head.is_some()
-        && head == existing.commit_sha
-        && clean
-        && existing.worktree_paths.as_ref().is_some_and(Vec::is_empty)
-        && existing.listing_rules.as_deref() == Some(rules.as_str())
-        && !needs_embeddings(deps, existing.id).await?
-    {
-        tracing::info!(repo = %ident.root_path, "reindex skipped: HEAD is the stamp and nothing is uncommitted");
-        return Ok(IndexReport {
-            repo: ident.root_path.clone(),
-            skipped: true,
-            provenance: vec![Breadcrumb::new(
-                source::GIT,
-                "head_sha",
-                format!(
-                    "HEAD {} equals the stamped commit, the worktree is clean, nothing was uncommitted at the stamp and the indexing rules (skip_dirs, languages, chunking) are unchanged; nothing to do (after a Chaos upgrade that changes extraction, use force)",
-                    head.unwrap_or_default()
-                ),
-            )],
-            ..Default::default()
-        });
+    if let Some(report) = current_reindex(deps, &ident, &existing, &opts, &head).await? {
+        return Ok(report);
     }
     let skip_paths = opts.skip_paths.clone();
     let vcs = SkipPathsVcs::new(deps.vcs, &skip_paths);

@@ -276,6 +276,23 @@ impl Services {
             let store = RelateStore::open(Path::new(":memory:"), true)?;
             return self.run_tool(&store, name, args).await;
         }
+        // A current reindex can use the immutable published generation even
+        // while another writer stages work. A stale result rechecks under
+        // the writer lock before any mutation.
+        if name == "reindex"
+            && path.exists()
+            && args.get("force").and_then(Value::as_bool) != Some(true)
+        {
+            let root = self.resolve_root(args.get("repo").and_then(Value::as_str))?;
+            let store = read_snapshot(path)?;
+            let opts = self.index_options_for(&root);
+            if let Some(report) =
+                application::index::reindex_if_current(self.index_deps(&store), &root, &opts)
+                    .await?
+            {
+                return Ok(serde_json::to_value(report)?);
+            }
+        }
         if !dry_run && matches!(name, "index" | "add" | "reindex") {
             let stage = StagedCode::open(path, false)?;
             let report = self.run_tool(stage.store(), name, args).await?;
