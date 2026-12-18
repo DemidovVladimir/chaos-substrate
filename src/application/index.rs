@@ -1377,6 +1377,16 @@ mod tests {
         dir
     }
 
+    #[test]
+    fn a_changed_boundary_threshold_changes_the_index_stamp() {
+        let defaults = IndexOptions::default();
+        let explicit = IndexOptions {
+            split_cos: 0.75,
+            ..defaults.clone()
+        };
+        assert_ne!(defaults.listing_rules(), explicit.listing_rules());
+    }
+
     #[tokio::test]
     async fn dry_run_writes_nothing() {
         let dir = tmp_repo();

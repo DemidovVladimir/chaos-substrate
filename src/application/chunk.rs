@@ -550,6 +550,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn structural_selection_packs_ast_segments_and_keeps_exact_source() {
+        let (analyzed, contents) = analyzed_big();
+        let (chunks, stats) = build_chunks(
+            repo(),
+            &analyzed,
+            &contents,
+            None,
+            chunking::DEFAULT_SPLIT_COS,
+        )
+        .await
+        .unwrap();
+        let parts: Vec<&Chunk> = chunks
+            .iter()
+            .filter(|c| c.kind == ChunkKind::Part)
+            .collect();
+        let sym = &analyzed.units[0].symbol;
+        assert_eq!(
+            parts.iter().map(|p| p.body.as_str()).collect::<String>(),
+            contents[0].1[sym.byte_start..sym.byte_end]
+        );
+        assert!(stats.max_chars <= MAX_CHUNK_CHARS);
+        assert_eq!(stats.embed_calls, 0);
+        assert!(
+            parts.iter().all(|p| p.metadata["split"] == "structural"),
+            "the selected no-boundary-model path did not keep AST cuts"
+        );
+        assert_eq!(parts.len(), 2, "the fixture has four packable statements");
+        assert_eq!(parts[0].line_start, Some(sym.line_start as i32));
+        assert_eq!(parts.last().unwrap().line_end, Some(sym.line_end as i32));
+    }
+
+    #[tokio::test]
     async fn semantic_split_merges_similar_segments_in_one_batch() {
         let (analyzed, contents) = analyzed_big();
         let emb = Scripted {
