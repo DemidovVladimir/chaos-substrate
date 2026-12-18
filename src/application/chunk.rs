@@ -1,12 +1,12 @@
 //! Chunk construction over an [`Analyzed`] repository: one `unit` chunk per
 //! code-bearing symbol (context header + body), contextual `part` chunks for
-//! oversize units (semantic merge when an embedder is available, line split
-//! otherwise) and `file_head` chunks for the bytes no symbol owns (one per
+//! oversize units (semantic merge by default, opt-in deterministic AST packing)
+//! and `file_head` chunks for the bytes no symbol owns (one per
 //! file, or `part i/n` chunks when they exceed [`FILE_HEAD_MAX_CHARS`]; a
 //! test file keeps only its first part).
 //!
-//! Deterministic for a fixed embedder + content (embedding reuse relies on it):
-//! chunk ids derive from `content_hash + stable_id + part`.
+//! Chunk ids derive from `content_hash + stable_id + part`. The AST strategy is
+//! deterministic from source; semantic boundaries depend on the encoder.
 
 use crate::application::analyze::{file_stable_id, Analyzed, Unit};
 use crate::application::entry_points::is_test_path;
@@ -27,6 +27,8 @@ use uuid::Uuid;
 pub struct ChunkStats {
     /// Units that became a single `unit` chunk.
     pub units: usize,
+    /// `part` chunks produced by deterministic source packing.
+    pub parts_structural: usize,
     /// `part` chunks produced by the similarity merge.
     pub parts_semantic: usize,
     /// `part` chunks produced by the line-split fallback.
@@ -45,9 +47,10 @@ const HEAD_IMPORTS_CAP: usize = 24;
 const RANGE_GAP: &str = "\n…\n";
 
 /// Build every chunk of the analyzed repository. `contents` maps repo-relative
-/// paths to file contents (files without content produce no chunks). Only
-/// oversize units call the embedder — one `embed_batch` per unit; a failing
-/// batch degrades to the line split (recorded in chunk metadata).
+/// paths to file contents (files without content produce no chunks). Semantic
+/// merging calls the supplied embedder only for oversize units, falling back to
+/// line cuts on failure. Selecting no boundary embedder packs AST segments
+/// deterministically; ordinary chunk embeddings are still computed later.
 pub async fn build_chunks(
     repo_id: Uuid,
     analyzed: &Analyzed,
@@ -133,7 +136,7 @@ pub async fn build_chunks(
                 }
             }
             Some(_) => (planned, "semantic"),
-            None => (chunking::line_split(body, cap), "lines"),
+            None => (chunking::pack_adjacent(&planned, cap), "structural"),
         };
         let n = parts.len();
         for (i, &(s, e)) in parts.iter().enumerate() {
@@ -153,10 +156,10 @@ pub async fn build_chunks(
                 json!({"split": split, "part": part, "parts": n}),
             ));
         }
-        if split == "semantic" {
-            stats.parts_semantic += n;
-        } else {
-            stats.parts_lines += n;
+        match split {
+            "structural" => stats.parts_structural += n,
+            "semantic" => stats.parts_semantic += n,
+            _ => stats.parts_lines += n,
         }
     }
 
@@ -236,6 +239,7 @@ pub async fn build_chunks(
     tracing::info!(
         chunks = chunks.len(),
         units = stats.units,
+        parts_structural = stats.parts_structural,
         parts_semantic = stats.parts_semantic,
         parts_lines = stats.parts_lines,
         file_heads = stats.file_heads,
@@ -550,6 +554,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn structural_selection_packs_ast_segments_and_keeps_exact_source() {
+        let (analyzed, contents) = analyzed_big();
+        let (chunks, stats) = build_chunks(
+            repo(),
+            &analyzed,
+            &contents,
+            None,
+            chunking::DEFAULT_SPLIT_COS,
+        )
+        .await
+        .unwrap();
+        let parts: Vec<&Chunk> = chunks
+            .iter()
+            .filter(|c| c.kind == ChunkKind::Part)
+            .collect();
+        let sym = &analyzed.units[0].symbol;
+        assert_eq!(
+            parts.iter().map(|p| p.body.as_str()).collect::<String>(),
+            contents[0].1[sym.byte_start..sym.byte_end]
+        );
+        assert!(stats.max_chars <= MAX_CHUNK_CHARS);
+        assert_eq!(stats.embed_calls, 0);
+        assert!(
+            parts.iter().all(|p| p.metadata["split"] == "structural"),
+            "the selected no-boundary-model path did not keep AST cuts"
+        );
+        assert_eq!(parts.len(), 2, "the fixture has four packable statements");
+        assert_eq!(stats.parts_structural, parts.len());
+        let (again, _) = build_chunks(repo(), &analyzed, &contents, None, 0.2)
+            .await
+            .unwrap();
+        assert_eq!(
+            chunks, again,
+            "structural cuts do not depend on a cosine threshold"
+        );
+        assert_eq!(parts[0].line_start, Some(sym.line_start as i32));
+        assert_eq!(parts.last().unwrap().line_end, Some(sym.line_end as i32));
+    }
+
+    #[tokio::test]
     async fn semantic_split_merges_similar_segments_in_one_batch() {
         let (analyzed, contents) = analyzed_big();
         let emb = Scripted {
@@ -633,13 +677,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn line_fallback_without_embedder_and_on_failure() {
+    async fn semantic_failure_falls_back_to_line_cuts() {
         let (analyzed, contents) = analyzed_big();
-        let (chunks, stats) = build_chunks(repo(), &analyzed, &contents, None, 0.82)
+        let emb = Scripted {
+            calls: AtomicUsize::new(0),
+            fail: true,
+        };
+        let (chunks, stats) = build_chunks(repo(), &analyzed, &contents, Some(&emb), 0.82)
             .await
             .unwrap();
-        assert_eq!(stats.embed_calls, 0);
+        assert_eq!(stats.embed_calls, 1);
         assert_eq!(stats.parts_semantic, 0);
+        assert_eq!(stats.parts_structural, 0);
         assert!(stats.parts_lines >= 2);
         assert!(stats.max_chars <= MAX_CHUNK_CHARS);
         let parts: Vec<&Chunk> = chunks
@@ -647,29 +696,18 @@ mod tests {
             .filter(|c| c.kind == ChunkKind::Part)
             .collect();
         assert_eq!(parts.len(), stats.parts_lines);
-        for (i, p) in parts.iter().enumerate() {
-            assert_eq!(p.metadata["split"], "lines");
-            assert_eq!(p.metadata["part"], i + 1);
-            assert!(p
+        for (i, part) in parts.iter().enumerate() {
+            assert_eq!(part.metadata["split"], "lines");
+            assert_eq!(part.metadata["part"], i + 1);
+            assert!(part
                 .header
                 .ends_with(&format!("// part {}/{}", i + 1, parts.len())));
         }
-        // Parts reassemble the body exactly.
-        let joined: String = parts.iter().map(|p| p.body.as_str()).collect();
         let sym = &analyzed.units[0].symbol;
-        assert_eq!(joined, contents[0].1[sym.byte_start..sym.byte_end]);
-
-        // Embedder present but failing → same line fallback, one attempted call.
-        let emb = Scripted {
-            calls: AtomicUsize::new(0),
-            fail: true,
-        };
-        let (_, stats2) = build_chunks(repo(), &analyzed, &contents, Some(&emb), 0.82)
-            .await
-            .unwrap();
-        assert_eq!(stats2.embed_calls, 1);
-        assert_eq!(stats2.parts_lines, stats.parts_lines);
-        assert_eq!(stats2.parts_semantic, 0);
+        assert_eq!(
+            parts.iter().map(|p| p.body.as_str()).collect::<String>(),
+            contents[0].1[sym.byte_start..sym.byte_end]
+        );
     }
 
     #[tokio::test]

@@ -235,10 +235,16 @@ async fn full_reconcile(
     opts: &IndexOptions,
     log: &mut Log,
 ) -> Result<Delta> {
+    let reread = !opts.chunk_rule_matches(repo.listing_rules.as_deref());
+    let description = if reread {
+        "re-read every indexable file for the changed chunking strategy"
+    } else {
+        "reconciled every file by content hash"
+    };
     push_warning(
         &mut log.warnings,
         &mut log.omitted,
-        format!("git delta unavailable ({why}); reconciled every file by content hash"),
+        format!("git delta unavailable ({why}); {description}"),
     );
     let stored = stored_hashes(deps, repo).await?;
     let head = deps.vcs.head_sha(&ident.root).unwrap_or(None);
@@ -258,6 +264,7 @@ async fn full_reconcile(
         None,
         &stored,
         &opts.skip_dirs,
+        reread,
         &mut delta,
     )?;
     if delta.head.is_some() {
@@ -271,9 +278,13 @@ async fn full_reconcile(
     );
     log.provenance.push(Breadcrumb::new(
         source::FILE,
-        "hash reconcile",
+        if reread {
+            "chunk policy reconcile"
+        } else {
+            "hash reconcile"
+        },
         format!(
-            "{} indexed files vs {listed} on disk: {} new or drifted, {gone} gone, {} unchanged",
+            "{} indexed files vs {listed} on disk: {} to read, {gone} gone, {} unchanged",
             stored.len(),
             delta.to_read.len(),
             delta.summary.unchanged
@@ -1130,6 +1141,41 @@ mod tests {
         assert!(report.delta.fallback.is_none());
         assert_eq!(report.changed, 0);
         assert!(store.writes.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn selecting_and_reverting_ast_reprocesses_identical_sources_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        let source = "pub fn s() {}\n";
+        write(r, "src/s.rs", source);
+        let store = FakeStore::default();
+        indexed_repo(r, &store, &[("src/s.rs", source)], &[]);
+        let comms = FakeCommunities::default();
+        let emb = FakeEmbedder::default();
+        let ext = FakeExtractor;
+        let vcs = FakeVcs {
+            head: Some("abc".into()),
+            files: vec!["src/s.rs".into()],
+            ..Default::default()
+        };
+        let deps = deps(&store, &comms, &emb, &ext, &vcs);
+        let semantic = IndexOptions::default();
+        let ast = IndexOptions {
+            split_cos: None,
+            ..semantic.clone()
+        };
+        for opts in [ast, semantic] {
+            let report = add(deps, r, None, opts.clone()).await.unwrap();
+            assert_eq!(report.read, 1);
+            assert_eq!(report.delta.unchanged, 0);
+            assert_eq!(
+                store.repo.lock().unwrap().as_ref().unwrap().listing_rules,
+                Some(opts.listing_rules())
+            );
+            let next = add(deps, r, None, opts).await.unwrap();
+            assert_eq!(next.read, 0);
+        }
     }
 
     /// skip_dirs changed (or a language was added): files git reports no

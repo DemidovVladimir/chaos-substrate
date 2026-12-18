@@ -55,7 +55,8 @@ pub struct Deps<'a> {
 #[derive(Debug, Clone)]
 pub struct IndexOptions {
     pub skip_dirs: Vec<String>,
-    pub split_cos: f32,
+    /// Semantic boundary threshold. `None` selects deterministic AST packing.
+    pub split_cos: Option<f32>,
     pub dry_run: bool,
     pub force: bool,
     /// Foundry projects of the repository (remappings, libs): Solidity import
@@ -70,7 +71,7 @@ impl Default for IndexOptions {
     fn default() -> Self {
         Self {
             skip_dirs: Vec::new(),
-            split_cos: crate::domain::chunking::DEFAULT_SPLIT_COS,
+            split_cos: Some(crate::domain::chunking::DEFAULT_SPLIT_COS),
             dry_run: false,
             force: false,
             solidity: SolidityLayout::default(),
@@ -80,10 +81,30 @@ impl Default for IndexOptions {
 }
 
 impl IndexOptions {
-    /// The listing rules this run stamps: `skip_dirs`, `skip_paths` and the
-    /// indexable languages ([`listing_rules`]).
+    /// A legacy stamp without a suffix represents the standard semantic merge.
+    /// Opt-in strategies and explicit non-default thresholds carry a suffix.
+    fn chunk_rule(&self) -> Option<String> {
+        match self.split_cos {
+            None => Some("ast-v1".into()),
+            Some(cos) if cos.to_bits() == crate::domain::chunking::DEFAULT_SPLIT_COS.to_bits() => {
+                None
+            }
+            Some(cos) => Some(format!("semantic-v1-{:08x}", cos.to_bits())),
+        }
+    }
+
+    pub fn chunk_rule_matches(&self, stamped: Option<&str>) -> bool {
+        let rule = self.chunk_rule();
+        stamped.and_then(|s| s.rsplit_once(":chunk=").map(|(_, rule)| rule)) == rule.as_deref()
+    }
+
+    /// Listing rules and the optional strategy suffix share the existing stamp.
     pub fn listing_rules(&self) -> String {
-        listing_rules(&self.skip_dirs, &self.skip_paths)
+        let base = listing_rules(&self.skip_dirs, &self.skip_paths);
+        match self.chunk_rule() {
+            Some(rule) => format!("{base}:chunk={rule}"),
+            None => base,
+        }
     }
 }
 
@@ -282,7 +303,7 @@ pub async fn extract_and_analyze(
     inputs: Vec<FileInput>,
     known: Option<&Graph>,
     solidity: &SolidityLayout,
-    split_cos: f32,
+    split_cos: Option<f32>,
     warnings: &mut Vec<String>,
     omitted: &mut usize,
     provenance: &mut Vec<Breadcrumb>,
@@ -314,8 +335,8 @@ pub async fn extract_and_analyze(
         repo_id,
         &analyzed,
         &contents,
-        Some(deps.embedder),
-        split_cos,
+        split_cos.map(|_| deps.embedder),
+        split_cos.unwrap_or(crate::domain::chunking::DEFAULT_SPLIT_COS),
     )
     .await
     .context("chunking failed")?;
@@ -850,7 +871,7 @@ pub async fn reindex(deps: Deps<'_>, root: &Path, opts: IndexOptions) -> Result<
                 source::GIT,
                 "head_sha",
                 format!(
-                    "HEAD {} equals the stamped commit, the worktree is clean, nothing was uncommitted at the stamp and the indexing rules (skip_dirs, languages) are unchanged; nothing to do (after a Chaos upgrade that changes extraction, use force)",
+                    "HEAD {} equals the stamped commit, the worktree is clean, nothing was uncommitted at the stamp and the indexing rules (skip_dirs, languages, chunking) are unchanged; nothing to do (after a Chaos upgrade that changes extraction, use force)",
                     head.unwrap_or_default()
                 ),
             )],
@@ -1375,6 +1396,26 @@ mod tests {
         std::fs::write(dir.path().join("README.md"), "# Hi\n\nintro\n").unwrap();
         std::fs::write(dir.path().join("blob.bin"), [0xffu8, 0xfe, 0x00]).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_changed_boundary_threshold_changes_the_index_stamp() {
+        let defaults = IndexOptions::default();
+        let explicit = IndexOptions {
+            split_cos: Some(0.75),
+            ..defaults.clone()
+        };
+        assert_ne!(defaults.listing_rules(), explicit.listing_rules());
+        assert_eq!(defaults.listing_rules(), listing_rules(&[], &[]));
+        let structural = IndexOptions {
+            split_cos: None,
+            ..defaults.clone()
+        };
+        assert_ne!(defaults.listing_rules(), structural.listing_rules());
+        assert!(structural.chunk_rule_matches(Some(&structural.listing_rules())));
+        assert!(!structural.chunk_rule_matches(Some(&defaults.listing_rules())));
+        assert!(!defaults.chunk_rule_matches(Some(&structural.listing_rules())));
+        assert!(defaults.chunk_rule_matches(Some(&defaults.listing_rules())));
     }
 
     #[tokio::test]

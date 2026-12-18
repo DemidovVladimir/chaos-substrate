@@ -178,7 +178,15 @@ impl Services {
             .ok()
             .and_then(|v| v.parse::<f32>().ok())
         {
-            opts.split_cos = cos;
+            opts.split_cos = Some(cos);
+        }
+        match env::var("CHAOS_CHUNK_POLICY").as_deref() {
+            Ok("ast") => opts.split_cos = None,
+            Ok("semantic") | Err(_) => {}
+            Ok(other) => tracing::warn!(
+                policy = other,
+                "unknown chunk policy; keeping semantic merge"
+            ),
         }
         opts
     }

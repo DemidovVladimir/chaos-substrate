@@ -134,6 +134,15 @@ fails, the unit falls back to a plain line split. Each file also gets one `file_
 imports and top-level statements no symbol owns; a head over 1500 bytes becomes `part i/n`
 chunks (a test file keeps only the first).
 
+`CHAOS_CHUNK_POLICY=ast` is an optional deterministic policy for oversized symbols. It packs
+adjacent complete AST segments within the same source-byte target and skips the extra boundary
+embedding calls. The usual chunk embeddings and full contextual headers still participate in
+feature retrieval. The default remains the semantic merge, including the existing
+`CHAOS_SPLIT_COS` threshold override. The threshold applies only to the semantic strategy.
+Set `CHAOS_CHUNK_POLICY=semantic` or remove the option to
+return to that strategy. A policy change reprocesses unchanged sources once through `add` or
+`reindex`; unchanged chunks can reuse their cached embeddings.
+
 The byte caps guide chunk construction. The embedding provider enforces its own token budget:
 Ollama requests use `truncate: false`. A context-rejected batch is narrowed to the offending
 input. Its source is split at UTF-8 and nearby source-line boundaries, retaining the context
