@@ -720,9 +720,14 @@ mod tests {
             files: vec!["src/a.rs".into()],
         }
     }
-    fn graph_fixture(
-        store: &RelateStore,
-    ) -> (Vec<Node>, Vec<Edge>, Vec<Community>, Vec<(Uuid, Uuid)>) {
+    struct GraphFixture {
+        nodes: Vec<Node>,
+        edges: Vec<Edge>,
+        communities: Vec<Community>,
+        members: Vec<(Uuid, Uuid)>,
+    }
+
+    fn graph_fixture(store: &RelateStore) -> GraphFixture {
         use crate::adapters::relate_store::{edge_row, node_row, to_row};
         use crate::domain::model::EdgeKind;
         let nodes = vec![
@@ -808,13 +813,23 @@ mod tests {
             for (community,node) in &members {c.query_with_params("MATCH (c:CodeCommunity {id:$community}),(n:CodeNode {id:$node}) CREATE (c)-[:MEMBER]->(n)",params([("community",uuid_value(*community)),("node",uuid_value(*node))]))?;}
             Ok(())
         }).unwrap();
-        (nodes, edges, communities, members)
+        GraphFixture {
+            nodes,
+            edges,
+            communities,
+            members,
+        }
     }
 
     #[tokio::test]
     async fn community_routing_and_every_graph_lookup_preserve_scope_and_metadata() {
         let (_dir, store) = fixture();
-        let (nodes, edges, communities, _) = graph_fixture(&store);
+        let GraphFixture {
+            nodes,
+            edges,
+            communities,
+            ..
+        } = graph_fixture(&store);
         let routed = store
             .communities_by_embedding(id(100), &model(), &VECTORS[0], 1)
             .await
@@ -884,6 +899,67 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn community_writer_changes_visible_routing_and_persists_members() {
+        use crate::ports::community_store::CommunityStore;
+        let (dir, store) = fixture();
+        let GraphFixture {
+            communities,
+            members,
+            ..
+        } = graph_fixture(&store);
+        assert_eq!(
+            store
+                .communities_by_embedding(id(100), &model(), &VECTORS[0], 1)
+                .await
+                .unwrap()[0]
+                .0
+                .id,
+            id(402)
+        );
+        let mut selected = communities
+            .into_iter()
+            .filter(|c| c.repo_id == id(100))
+            .collect::<Vec<_>>();
+        selected[1].summary = Some("different feature policy".into());
+        selected[1].summary_hash = Some(hash::sha256_hex("different feature policy"));
+        let selected_members = members
+            .into_iter()
+            .filter(|(community, _)| *community != id(404))
+            .collect::<Vec<_>>();
+        store
+            .replace_communities(id(100), &selected, &selected_members)
+            .await
+            .unwrap();
+        // A changed summary is absent from routing until its new embedding is
+        // persisted; the unchanged community retains its original vector.
+        assert_eq!(
+            store
+                .communities_by_embedding(id(100), &model(), &VECTORS[0], 1)
+                .await
+                .unwrap()[0]
+                .0
+                .id,
+            id(403)
+        );
+        store
+            .save_summary_embedding(id(402), &model(), &VECTORS[0])
+            .await
+            .unwrap();
+        drop(store);
+        let reader = RelateStore::open(&dir.path().join("code.rl"), false).unwrap();
+        let routes = reader
+            .communities_by_embedding(id(100), &model(), &VECTORS[0], 1)
+            .await
+            .unwrap();
+        assert_eq!(routes[0].0, selected[1]);
+        assert!((routes[0].1 - 1.0).abs() < 1e-6);
+        assert_eq!(
+            reader.community_file_ids(&[id(402)]).await.unwrap(),
+            [id(101), id(102)]
+        );
+    }
+
+    #[tokio::test]
     async fn native_and_pg_search_contracts_match_on_real_databases() {
         use crate::adapters::postgres::Postgres;
         use crate::adapters::relate_store::vector_f32;
@@ -903,7 +979,12 @@ mod tests {
         let pg = Postgres::connect(&url).await.unwrap();
         pg.migrate(true).await.unwrap();
         let (_dir, store) = fixture();
-        let (nodes, edges, communities, members) = graph_fixture(&store);
+        let GraphFixture {
+            nodes,
+            edges,
+            communities,
+            members,
+        } = graph_fixture(&store);
         let files: Vec<SourceFile> = store
             .read_entities("MATCH (f:CodeFile) RETURN properties(f)", params([]))
             .unwrap();
