@@ -11,7 +11,7 @@ use anyhow::{ensure, Result};
 use serde_json::json;
 use uuid::Uuid;
 
-fn repo(label: &str) -> Repo {
+pub(super) fn repo(label: &str) -> Repo {
     let root_path = format!("/tmp/relate-index-fixture-{label}");
     Repo {
         id: hash::repo_id(&root_path),
@@ -23,7 +23,7 @@ fn repo(label: &str) -> Repo {
     }
 }
 
-fn file(r: &Repo, path: &str) -> SourceFile {
+pub(super) fn file(r: &Repo, path: &str) -> SourceFile {
     SourceFile {
         id: hash::scoped_id(r.id, &format!("file:{path}")),
         repo_id: r.id,
@@ -34,7 +34,7 @@ fn file(r: &Repo, path: &str) -> SourceFile {
     }
 }
 
-fn node(r: &Repo, file: Option<&SourceFile>, stable: &str) -> Node {
+pub(super) fn node(r: &Repo, file: Option<&SourceFile>, stable: &str) -> Node {
     Node {
         id: hash::scoped_id(r.id, stable),
         repo_id: r.id,
@@ -65,7 +65,13 @@ fn edge(r: &Repo, from: &Node, to: &Node, kind: EdgeKind) -> Edge {
     }
 }
 
-fn chunk(r: &Repo, file: Option<&SourceFile>, node: Option<&Node>, body: &str, line: i32) -> Chunk {
+pub(super) fn chunk(
+    r: &Repo,
+    file: Option<&SourceFile>,
+    node: Option<&Node>,
+    body: &str,
+    line: i32,
+) -> Chunk {
     let path = file.map(|f| f.path.as_str()).unwrap_or("none");
     let header = format!(
         "// file: {path} (rust)  L{line}-{}\n// kind: function  name: {}",
@@ -88,7 +94,7 @@ fn chunk(r: &Repo, file: Option<&SourceFile>, node: Option<&Node>, body: &str, l
     }
 }
 
-fn model(label: &str, dimensions: usize) -> ModelRef {
+pub(super) fn model(label: &str, dimensions: usize) -> ModelRef {
     ModelRef {
         provider: "ollama".into(),
         model_id: format!("embeddinggemma:latest@fixture#{label}"),
@@ -99,7 +105,7 @@ fn model(label: &str, dimensions: usize) -> ModelRef {
 fn input_hash(c: &Chunk) -> String {
     hash::sha256_hex(&c.text())
 }
-fn move_chunk(c: &Chunk, r: &Repo, file: &SourceFile, node: &Node, line: i32) -> Chunk {
+pub(super) fn move_chunk(c: &Chunk, r: &Repo, file: &SourceFile, node: &Node, line: i32) -> Chunk {
     chunk(r, Some(file), Some(node), &c.body, line)
 }
 
@@ -274,7 +280,8 @@ pub async fn exercise(s: &dyn IndexStore, vector: &[f32]) -> Result<Vec<serde_js
         edges: vec![],
         chunks: vec![moved_again.clone(), changed.clone()],
     };
-    s.merge_files(a.id, &[fb.path.clone()], &delta).await?;
+    s.merge_files(a.id, std::slice::from_ref(&fb.path), &delta)
+        .await?;
     let graph = s.load_graph(a.id).await?;
     ensure!(
         graph.edges.contains(&incoming)
@@ -309,8 +316,12 @@ pub async fn exercise(s: &dyn IndexStore, vector: &[f32]) -> Result<Vec<serde_js
         .await
         .is_err());
     results.push(state(s, &a).await?);
-    s.merge_files(a.id, &[fb.path.clone()], &IndexBundle::default())
-        .await?;
+    s.merge_files(
+        a.id,
+        std::slice::from_ref(&fb.path),
+        &IndexBundle::default(),
+    )
+    .await?;
     ensure!(s.count_chunks(a.id).await? == 2 && s.load_graph(a.id).await?.files == vec![fa]);
     ensure!(state(s, &b).await? == b_state && keys(s, &b, &m).await?.is_empty());
     results.push(state(s, &a).await?);
