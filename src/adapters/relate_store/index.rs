@@ -610,6 +610,62 @@ mod tests {
         assert_eq!(store.load_graph(b.id).await.unwrap().files, vec![foreign]);
     }
 
+    /// Manual single-process latency probe. The limit is chosen from the
+    /// measured baseline on the host; normal correctness tests remain untimed.
+    #[tokio::test]
+    #[ignore = "run with CHAOS_RELATE_EDGE_WRITE_LIMIT_MS on the benchmark host"]
+    async fn bulk_edge_write_latency() {
+        use super::conformance::{file, node, repo};
+        use crate::domain::model::EdgeKind;
+        let dir = tempfile::tempdir().unwrap();
+        let store = RelateStore::open(&dir.path().join("code.rl"), true).unwrap();
+        let repo = repo("bulk-edge-latency");
+        let file = file(&repo, "src/fixture.rs");
+        let root = node(&repo, None, "root");
+        let mut bundle = IndexBundle {
+            files: vec![file.clone()],
+            nodes: vec![root.clone()],
+            ..Default::default()
+        };
+        let symbols: Vec<_> = (0..2000)
+            .map(|i| node(&repo, Some(&file), &format!("symbol-{i:04}")))
+            .collect();
+        for (i, symbol) in symbols.iter().enumerate() {
+            for (from, to, kind) in [
+                (root.id, symbol.id, EdgeKind::Contains),
+                (
+                    symbol.id,
+                    symbols[(i + 1) % symbols.len()].id,
+                    EdgeKind::Calls,
+                ),
+            ] {
+                bundle.edges.push(Edge {
+                    id: hash::edge_id(from, to, kind.as_str()),
+                    repo_id: repo.id,
+                    source_node_id: from,
+                    target_node_id: to,
+                    kind,
+                    confidence: 1.,
+                });
+            }
+        }
+        bundle.nodes.extend(symbols);
+        store.upsert_repo(&repo).await.unwrap();
+        let start = std::time::Instant::now();
+        store.replace_repo(repo.id, &bundle).await.unwrap();
+        let elapsed = start.elapsed().as_secs_f64() * 1000.;
+        assert_eq!(store.load_graph(repo.id).await.unwrap().edges.len(), 4000);
+        let limit: f64 = std::env::var("CHAOS_RELATE_EDGE_WRITE_LIMIT_MS")
+            .unwrap()
+            .parse()
+            .unwrap();
+        eprintln!("bulk 4,000-edge write: {elapsed:.2} ms, limit {limit:.2} ms");
+        assert!(
+            elapsed < limit,
+            "bulk edge write exceeded measured latency budget"
+        );
+    }
+
     #[tokio::test]
     async fn relate_index_store_conformance() {
         let dir = tempfile::tempdir().unwrap();
