@@ -1,32 +1,152 @@
-//! Community persistence and summary embedding contract.
-use super::RelateStore;
+//! Persist communities and preserve compatible summary vectors during re-clustering.
+use super::{
+    decode, list, model_key, params, str_value, to_row, uuid_value, value_map, vector_value,
+    RelateStore, VectorKind,
+};
 use crate::domain::model::{Community, ModelRef};
 use crate::ports::community_store::CommunityStore;
-use anyhow::{bail, Result};
+use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
+use relate::{Connection, Value};
+use std::collections::BTreeMap;
 use uuid::Uuid;
+
+const BATCH: usize = 512;
+
+fn uuid(value: &Value) -> Result<Uuid> {
+    Ok(Uuid::parse_str(
+        value.as_string().context("expected stored UUID")?,
+    )?)
+}
+
+fn write_summary(
+    conn: &mut Connection,
+    id: Uuid,
+    repo: Uuid,
+    hash: Value,
+    model: &ModelRef,
+    coordinates: Value,
+) -> Result<()> {
+    let label = VectorKind::Summary.label(model.dimensions);
+    let props = value_map(params([
+        ("key", uuid_value(id)),
+        ("community_id", uuid_value(id)),
+        ("repo_id", uuid_value(repo)),
+        ("summary_hash", hash),
+        ("provider", str_value(&model.provider)),
+        ("model_id", str_value(&model.model_id)),
+        ("dimensions", Value::Int(model.dimensions as i64)),
+        ("model_key", str_value(model_key(model))),
+    ]));
+    conn.query_with_params(
+        &format!("MATCH (c:CodeCommunity {{id:$id}}) CREATE (v:CodeSummaryEmbedding:{label}) SET v += $props SET v.embedding=vector($coordinates,{},FLOAT32) CREATE (c)-[:HAS_SUMMARY]->(v)", model.dimensions),
+        params([("id",uuid_value(id)),("props",props),("coordinates",coordinates)]),
+    )?;
+    Ok(())
+}
 
 #[async_trait]
 impl CommunityStore for RelateStore {
     async fn replace_communities(
         &self,
-        _: Uuid,
-        _: &[Community],
-        _: &[(Uuid, Uuid)],
+        repo: Uuid,
+        communities: &[Community],
+        members: &[(Uuid, Uuid)],
     ) -> Result<()> {
-        bail!("Relate community replacement is not implemented")
+        self.write(|conn| {
+            let repo_param = || params([("repo", uuid_value(repo))]);
+            let mut saved = BTreeMap::new();
+            for row in conn.query_with_params(
+                "MATCH (c:CodeCommunity {repo_id:$repo})-[:HAS_SUMMARY]->(v:CodeSummaryEmbedding) WHERE c.summary_hash IS NOT NULL AND v.summary_hash=c.summary_hash RETURN c.summary_hash,v.provider,v.model_id,v.dimensions,v.embedding ORDER BY c.summary_hash,c.id",
+                repo_param(),
+            )?.rows {
+                let hash = row[0].as_string().context("expected summary hash")?.to_owned();
+                let model = ModelRef {
+                    provider: row[1].as_string().context("expected summary provider")?.to_owned(),
+                    model_id: row[2].as_string().context("expected summary model")?.to_owned(),
+                    dimensions: usize::try_from(row[3].as_int().context("expected summary dimensions")?)?,
+                };
+                let coordinates = vector_value(super::vector_f32(&row[4])?)?;
+                saved.entry(hash).or_insert((model, coordinates));
+            }
+            conn.query_with_params("MATCH (v:CodeSummaryEmbedding {repo_id:$repo}) DETACH DELETE v",repo_param())?;
+            conn.query_with_params("MATCH (c:CodeCommunity {repo_id:$repo}) DETACH DELETE c",repo_param())?;
+            for batch in communities.chunks(BATCH) {
+                let rows = batch.iter().map(|community| {
+                    let mut community = community.clone();
+                    community.repo_id = repo;
+                    to_row(&community)
+                }).collect::<Result<Vec<_>>>()?;
+                conn.query_with_params("UNWIND $rows AS r CREATE (c:CodeCommunity) SET c += r",params([("rows",list(rows))]))?;
+            }
+            for batch in members.chunks(BATCH) {
+                let rows = batch.iter().map(|(community,node)| value_map(params([("community",uuid_value(*community)),("node",uuid_value(*node))])));
+                conn.query_with_params("UNWIND $rows AS r MATCH (c:CodeCommunity {id:r.community,repo_id:$repo}),(n:CodeNode {id:r.node}) MERGE (c)-[:MEMBER]->(n)",params([("repo",uuid_value(repo)),("rows",list(rows))]))?;
+            }
+            for community in communities {
+                if let Some(hash) = &community.summary_hash {
+                    if let Some((model, coordinates)) = saved.get(hash) {
+                        write_summary(conn,community.id,repo,str_value(hash),model,coordinates.clone())?;
+                    }
+                }
+            }
+            Ok(())
+        })
     }
-    async fn load_communities(&self, _: Uuid) -> Result<Vec<Community>> {
-        Ok(Vec::new())
+
+    async fn load_communities(&self, repo: Uuid) -> Result<Vec<Community>> {
+        self.read(|conn| {
+            conn.query_with_params(
+                "MATCH (c:CodeCommunity {repo_id:$repo}) RETURN properties(c) ORDER BY c.member_count DESC,c.label,c.id",
+                params([("repo",uuid_value(repo))]),
+            )?.rows.iter().map(|row| decode(&row[0])).collect()
+        })
     }
-    async fn load_members(&self, _: Uuid) -> Result<Vec<(Uuid, Uuid)>> {
-        Ok(Vec::new())
+
+    async fn load_members(&self, repo: Uuid) -> Result<Vec<(Uuid, Uuid)>> {
+        self.read(|conn| {
+            conn.query_with_params(
+                "MATCH (c:CodeCommunity {repo_id:$repo})-[:MEMBER]->(n:CodeNode) RETURN c.id,n.id ORDER BY c.id,n.id",
+                params([("repo",uuid_value(repo))]),
+            )?.rows.iter().map(|row| Ok((uuid(&row[0])?,uuid(&row[1])?))).collect()
+        })
     }
-    async fn communities_needing_summary(&self, _: Uuid, _: &ModelRef) -> Result<Vec<Community>> {
-        Ok(Vec::new())
+
+    async fn communities_needing_summary(
+        &self,
+        repo: Uuid,
+        model: &ModelRef,
+    ) -> Result<Vec<Community>> {
+        self.read(|conn| {
+            conn.query_with_params(
+                "MATCH (c:CodeCommunity {repo_id:$repo}) WHERE c.summary IS NOT NULL AND NOT EXISTS { MATCH (c)-[:HAS_SUMMARY]->(v:CodeSummaryEmbedding) WHERE v.model_key=$model AND (v.summary_hash=c.summary_hash OR (v.summary_hash IS NULL AND c.summary_hash IS NULL)) } RETURN properties(c) ORDER BY c.member_count DESC,c.label,c.id",
+                params([("repo",uuid_value(repo)),("model", str_value(model_key(model)))]),
+            )?.rows.iter().map(|row| decode(&row[0])).collect()
+        })
     }
-    async fn save_summary_embedding(&self, _: Uuid, _: &ModelRef, _: &[f32]) -> Result<()> {
-        bail!("Relate summary persistence is not implemented")
+
+    async fn save_summary_embedding(
+        &self,
+        id: Uuid,
+        model: &ModelRef,
+        embedding: &[f32],
+    ) -> Result<()> {
+        ensure!(
+            embedding.len() == model.dimensions,
+            "summary embedding has {} dimensions; model {} expects {}",
+            embedding.len(),
+            model.model_id,
+            model.dimensions
+        );
+        let coordinates = vector_value(embedding)?;
+        self.ensure_vector_index(VectorKind::Summary, model.dimensions)?;
+        self.write(|conn| {
+            let id_param = || params([("id",uuid_value(id))]);
+            let rows = conn.query_with_params("MATCH (c:CodeCommunity {id:$id}) RETURN c.repo_id,c.summary_hash",id_param())?.rows;
+            let Some(row) = rows.first() else { return Ok(()); };
+            conn.query_with_params("MATCH (c:CodeCommunity {id:$id})-[:HAS_SUMMARY]->(v:CodeSummaryEmbedding) DETACH DELETE v",id_param())?;
+            write_summary(conn,id,uuid(&row[0])?,row[1].clone(),model,coordinates)
+        })
     }
 }
 
