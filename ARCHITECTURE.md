@@ -149,7 +149,7 @@ for a fixed encoder and content, which embedding reuse relies on.
 ## Retrieval and fusion (`feature`)
 
 1. Embed the question once.
-2. **Route** to communities by cosine against `summary_embedding`: keep every community scoring
+2. **Select context** from communities by cosine against `summary_embedding`: keep every community scoring
    ≥ 0.35, never fewer than 2 nor more than 5 (`domain/fusion.rs::route_communities`).
 3. **Anchor** on a GraphQL field (`application/graphql_entry.rs`) when the question names one
    (`Type.field` always; a bare root field name only next to a cue word such as query,
@@ -157,11 +157,12 @@ for a fixed encoder and content, which embedding reuse relies on.
    the graph it reads the field's SDL copies, the registrations that `binds` it, the `Resolver`s
    that `resolves` it, their `calls` (breadth-first, 3 hops) and the operations and hooks that
    call it (tests left out). The anchor is charged to the budget first, trimmed to 25 % of it;
-   its files join the channel scope and its chunks lead the excerpts. Nothing anchors unless
-   the index holds the field or an operation selecting it.
-4. Run three channels restricted to those communities' files: semantic (pgvector cosine, 40),
-   keyword (Postgres full-text `ts_rank_cd` over the identifier-split tsvector, 40), literal
-   (case-insensitive substring on terms lifted from the question, 20).
+   its chunks lead the excerpts. Nothing anchors unless the index holds the field or an
+   operation selecting it. When there is no GraphQL anchor, exact named code declarations
+   lead the excerpts within a bounded budget share.
+4. Run three independent whole-repository channels: semantic (exact cosine, 40),
+   keyword (native full-text ranking, 40), literal (case-insensitive substring on terms
+   lifted from the question, 20). Community context cannot exclude relevant code evidence.
 5. **Fuse** (`domain/fusion.rs::fuse`). Each channel is normalized by its own maximum, then
    weighted: semantic 1.0, keyword 0.6, literal 0.4. A chunk's first sighting sets its score;
    each further channel adds 0.25 × its weighted score; a chunk seen by one channel only is
