@@ -141,3 +141,119 @@ fn dry_run_without_graph_has_no_persistent_state() {
     assert_eq!(report["files"], 1);
     assert!(!tmp.path().join("data").exists());
 }
+
+#[tokio::test]
+async fn current_reindex_can_skip_while_another_writer_stages() {
+    use chaos_substrate::{
+        adapters::{config::IndexingConfig, relate_store::snapshot::StagedCode},
+        application::index::{identify, IndexOptions},
+        domain::model::Repo,
+        ports::index_store::IndexStore,
+    };
+    use std::time::{Duration, Instant};
+    let tmp = tempfile::tempdir().unwrap();
+    let config = tmp.path().join("settings.toml");
+    fs::write(
+        &config,
+        r#"
+[storage]
+backend = "relate"
+path = "code.rl"
+[embedding]
+provider = "open_ai"
+model = "text-embedding-3-small"
+dimensions = 1536
+"#,
+    )
+    .unwrap();
+    let repo = tmp.path().join("repo");
+    fs::create_dir(&repo).unwrap();
+    assert!(Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&repo)
+        .status()
+        .unwrap()
+        .success());
+    assert!(Command::new("git")
+        .args([
+            "-c",
+            "user.name=Chaos Test",
+            "-c",
+            "user.email=chaos@example.invalid",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "fixture"
+        ])
+        .current_dir(&repo)
+        .status()
+        .unwrap()
+        .success());
+    let head = Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(&repo)
+        .output()
+        .unwrap();
+    let head = String::from_utf8(head.stdout).unwrap().trim().to_owned();
+    let identity = identify(&repo).unwrap();
+    let path = tmp.path().join("code.rl");
+    let stage = StagedCode::open(&path, false).unwrap();
+    let rules = IndexOptions {
+        skip_dirs: IndexingConfig::default().skip_dirs,
+        ..IndexOptions::default()
+    }
+    .listing_rules();
+    stage
+        .store()
+        .upsert_repo(&Repo {
+            id: identity.id,
+            name: identity.name,
+            root_path: identity.root_path,
+            commit_sha: Some(head),
+            worktree_paths: Some(vec![]),
+            listing_rules: Some(rules),
+        })
+        .await
+        .unwrap();
+    stage.publish().unwrap();
+    let before = fs::read(&path).unwrap();
+    let writer = StagedCode::open(&path, false).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_chaos"))
+        .arg("--config")
+        .arg(config)
+        .arg("--repo")
+        .arg(repo)
+        .arg("reindex")
+        .env("OPENAI_API_KEY", "test-no-network-needed")
+        .env_remove("CHAOS_EMBED_PROVIDER")
+        .env_remove("CHAOS_EMBED_MODEL")
+        .env_remove("CHAOS_EMBED_DIMENSIONS")
+        .env_remove("CHAOS_EMBED_BASE_URL")
+        .env_remove("CHAOS_EMBED_REVISION")
+        .env_remove("CHAOS_CHUNK_POLICY")
+        .env_remove("CHAOS_SPLIT_COS")
+        .current_dir(tmp.path())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let start = Instant::now();
+    while child.try_wait().unwrap().is_none() && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    if child.try_wait().unwrap().is_none() {
+        child.kill().unwrap();
+        child.wait().unwrap();
+        panic!("a current read-only reindex waited for an unrelated writer");
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["skipped"], true);
+    assert!(fs::read(&path).unwrap() == before);
+    drop(writer);
+}
