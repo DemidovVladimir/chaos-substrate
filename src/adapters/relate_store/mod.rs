@@ -7,6 +7,7 @@ use std::sync::Mutex;
 
 pub mod codec;
 pub mod schema;
+pub mod search;
 pub use codec::*;
 pub use schema::VectorKind;
 use std::time::Duration;
