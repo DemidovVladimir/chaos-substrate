@@ -10,7 +10,7 @@ from the index — with code excerpts — instead of re-reading source.
 ## Hard rules
 
 - No mock, fake, or random embedding vectors; indexing fails when the embedder is down.
-- Persistence is Postgres + pgvector only (`migrations/001_init.sql`). No in-memory storage.
+- The current production index uses Postgres + pgvector. The Relate adapter is the staged replacement behind the same ports. Keep the current backend available during measured parity and client cutover. Persistent production stores are file- or database-backed.
 - MCP is stdio, newline-delimited JSON-RPC 2.0. Runtime is Rust only; extraction is tree-sitter
   (ABI JSON via tree-sitter-json; Markdown via pulldown-cmark, transcripts via a line scanner).
 - On an indexed target repo, use chaos tools only — no `rg`/`grep`/`ls`, no ad-hoc scripts.
