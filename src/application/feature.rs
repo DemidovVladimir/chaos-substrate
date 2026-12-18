@@ -7,9 +7,8 @@
 //! calls, trace it through the graph ([`super::graphql_entry`]) and trim it to
 //! its share of the budget → when no GraphQL entry is anchored, find matching
 //! code declarations for explicit identifiers → fused chunk
-//! retrieval: literal identifiers named in the question over the whole repo,
-//! then semantic and keyword over the routed files plus the files of those
-//! literal hits and of the anchor → the GraphQL entry or exact declarations
+//! retrieval: independent semantic, keyword and literal candidates over the
+//! whole repository → the GraphQL entry or exact declarations
 //! lead the excerpts → 1-hop graph expansion
 //! of the top hits (minus the anchor's own edges) → env-var / HTTP-route
 //! surfaces of the involved files → pack the rest under what the anchor left
@@ -340,8 +339,6 @@ struct Candidates {
     hit_by_chunk: HashMap<Uuid, Hit>,
     channels: Vec<Vec<Candidate>>,
     counts: BTreeMap<&'static str, usize>,
-    /// Files added to the routed scope because they contain a literal term.
-    literal_files: usize,
 }
 
 async fn retrieve(
@@ -349,8 +346,6 @@ async fn retrieve(
     repo: &Repo,
     question: &str,
     embedding: &[f32],
-    file_ids: Option<&[Uuid]>,
-    anchor_files: &[Uuid],
     model: &crate::domain::model::ModelRef,
 ) -> Result<Candidates> {
     let mut hit_by_chunk: HashMap<Uuid, Hit> = HashMap::new();
@@ -369,8 +364,8 @@ async fn retrieve(
         out
     };
 
-    // Literal identifiers first, over the whole repo: files that contain an
-    // identifier the question names join the routed scope of the other channels.
+    // Each channel searches the whole repository independently. Communities
+    // provide context without excluding source evidence in other features.
     let terms = literal_terms(question);
     let mut literal_hits: Vec<Hit> = Vec::new();
     if !terms.is_empty() {
@@ -392,37 +387,15 @@ async fn retrieve(
         literal_hits.dedup_by(|a, b| a.chunk.id == b.chunk.id);
         literal_hits.truncate(LITERAL_TOTAL);
     }
-    let scope: Option<Vec<Uuid>> = file_ids.map(|routed| {
-        let mut ids: Vec<Uuid> = routed
-            .iter()
-            .copied()
-            .chain(literal_hits.iter().filter_map(|h| h.chunk.file_id))
-            .collect();
-        ids.sort();
-        ids.dedup();
-        ids
-    });
-    let literal_files = match (&scope, file_ids) {
-        (Some(s), Some(r)) => s.len() - r.len(),
-        _ => 0,
-    };
-    // Exact anchor files join the scope too.
-    let scope = scope.map(|mut ids| {
-        ids.extend_from_slice(anchor_files);
-        ids.sort();
-        ids.dedup();
-        ids
-    });
-
     let semantic = deps
         .search
-        .semantic(repo.id, model, embedding, scope.as_deref(), SEMANTIC_LIMIT)
+        .semantic(repo.id, model, embedding, None, SEMANTIC_LIMIT)
         .await
         .context("semantic search")?;
     let semantic = to_candidates(semantic, Channel::Semantic);
     let keyword = deps
         .search
-        .keyword(repo.id, question, scope.as_deref(), KEYWORD_LIMIT)
+        .keyword(repo.id, question, None, KEYWORD_LIMIT)
         .await
         .context("keyword search")?;
     let keyword = to_candidates(keyword, Channel::Keyword);
@@ -432,7 +405,6 @@ async fn retrieve(
         hit_by_chunk,
         channels: vec![semantic, keyword, literal],
         counts,
-        literal_files,
     })
 }
 
@@ -473,7 +445,6 @@ pub async fn feature(
         .await
         .context("community routing")?;
     let mut features: Vec<FeatureHit> = Vec::new();
-    let mut file_ids: Option<Vec<Uuid>> = None;
     if scored.is_empty() {
         let any = deps
             .communities
@@ -508,27 +479,14 @@ pub async fn feature(
                 files: c.files.clone(),
             });
         }
-        let ids = deps
-            .search
-            .community_file_ids(&routed)
-            .await
-            .context("community file ids")?;
-        let mut ids = ids;
-        ids.sort();
-        ids.dedup();
         provenance.push(
             Breadcrumb::new(
                 source::EMBEDDING,
                 "cosine",
-                format!("routed to {} of {} candidate communities (floor {ROUTE_FLOOR}, min {ROUTE_MIN}, max {ROUTE_MAX}) covering {} files", routed.len(), scored.len(), ids.len()),
+                format!("selected {} of {} candidate communities for context (floor {ROUTE_FLOOR}, min {ROUTE_MIN}, max {ROUTE_MAX})", routed.len(), scored.len()),
             )
             .with_locator("communities.summary_embedding"),
         );
-        if ids.is_empty() {
-            warnings.push("routed communities own no files; searching the whole repo".into());
-        } else {
-            file_ids = Some(ids);
-        }
     }
 
     // --- GraphQL entry anchor ----------------------------------------------
@@ -587,8 +545,8 @@ pub async fn feature(
     }
     // GraphQL retains its established behavior. Without an entry, an
     // explicit code identifier can anchor an exact graph declaration.
-    let (anchor_hits, anchor_kind, anchor_label) = if entry.is_some() || req.entry.is_some() {
-        (entry_hits, "entry", "GraphQL entry")
+    let (anchor_hits, anchor_kind) = if entry.is_some() || req.entry.is_some() {
+        (entry_hits, "entry")
     } else {
         let terms = declaration_terms(&question);
         let hits = exact_declarations(deps.search, repo, &terms).await?;
@@ -602,36 +560,22 @@ pub async fn feature(
                 .with_locator("nodes.name"),
             );
         }
-        (hits, "declaration", "declaration")
+        (hits, "declaration")
     };
-    let anchor_files: Vec<Uuid> = anchor_hits.iter().filter_map(|h| h.chunk.file_id).collect();
 
     // --- fused retrieval ---------------------------------------------------
-    let cands = retrieve(
-        &deps,
-        repo,
-        &question,
-        &embedding,
-        file_ids.as_deref(),
-        &anchor_files,
-        &model,
-    )
-    .await?;
+    let cands = retrieve(&deps, repo, &question, &embedding, &model).await?;
     let fused = fusion::fuse(cands.channels, FUSE_LIMIT);
     provenance.push(
         Breadcrumb::new(
             source::CODE_INDEX,
             "hybrid",
             format!(
-                "semantic {} / keyword {} / literal {} hits fused to {} (weights 1.0/0.6/0.4, scope: {}; literal: whole repo)",
+                "semantic {} / keyword {} / literal {} hits fused to {} across the whole repository (weights 1.0/0.6/0.4)",
                 cands.counts.get("semantic").copied().unwrap_or(0),
                 cands.counts.get("keyword").copied().unwrap_or(0),
                 cands.counts.get("literal").copied().unwrap_or(0),
                 fused.len(),
-                file_ids.as_ref().map(|f| format!("{} routed + {} literal-hit files{}", f.len(), cands.literal_files, match anchor_files.iter().collect::<HashSet<_>>().len() {
-                    0 => String::new(),
-                    n => format!(" + {n} {anchor_label} files"),
-                })).unwrap_or_else(|| "whole repo".into())
             ),
         )
         .with_locator("chunks"),
@@ -1181,6 +1125,7 @@ mod tests {
         communities: Vec<(Community, f32)>,
         all_communities: Vec<Community>,
         file_ids: Vec<Uuid>,
+        respect_semantic_scope: bool,
         semantic: Vec<Hit>,
         keyword: Vec<Hit>,
         literal: Vec<Hit>,
@@ -1212,6 +1157,18 @@ mod tests {
             _l: i64,
         ) -> Result<Vec<Hit>> {
             self.log(format!("semantic scope={:?}", file_ids.map(|f| f.len())));
+            if self.respect_semantic_scope {
+                return Ok(self
+                    .semantic
+                    .iter()
+                    .filter(|hit| {
+                        file_ids.is_none_or(|ids| {
+                            hit.chunk.file_id.is_some_and(|file| ids.contains(&file))
+                        })
+                    })
+                    .cloned()
+                    .collect());
+            }
             Ok(self.semantic.clone())
         }
         async fn keyword(
@@ -1425,6 +1382,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn natural_question_retains_evidence_outside_routed_community() {
+        let target = chunk(20, Some(200), 105, 100);
+        let script = Script {
+            communities: vec![(community(10, "unrelated", "different feature"), 0.95)],
+            file_ids: vec![id(100)],
+            respect_semantic_scope: true,
+            semantic: vec![hit(target, 0.9)],
+            nodes: vec![node(200, 105, NodeKind::Method, "validate")],
+            ..Default::default()
+        };
+        let out = run(
+            &script,
+            &MemPages::default(),
+            FeatureRequest {
+                persist: false,
+                ..FeatureRequest::new("where is account user operation validation implemented")
+            },
+        )
+        .await;
+        assert_eq!(out.features[0].label, "unrelated");
+        assert!(
+            out.excerpts
+                .iter()
+                .any(|excerpt| excerpt.symbol == "validate"),
+            "a strong community route must not hide a valid semantic source"
+        );
+    }
+
+    #[tokio::test]
     async fn routing_applies_floor_and_minimum() {
         let script = Script {
             communities: vec![
@@ -1457,7 +1443,7 @@ mod tests {
             .lock()
             .unwrap()
             .iter()
-            .any(|c| c == "semantic scope=Some(2)"));
+            .any(|c| c == "semantic scope=None"));
         assert!(out.warnings.is_empty());
         assert!(out.page.is_none());
     }
@@ -1582,13 +1568,13 @@ mod tests {
             .lock()
             .unwrap()
             .iter()
-            .any(|c| c == "semantic scope=Some(2)"));
+            .any(|c| c == "semantic scope=None"));
         assert!(out.excerpts.iter().all(|e| !e.code_truncated));
         assert!(out.tokens_used > 0 && out.tokens_used <= 6000);
     }
 
     #[tokio::test]
-    async fn literal_hit_files_join_the_routed_scope() {
+    async fn literal_hits_and_semantic_search_use_whole_repository() {
         let routed = chunk(20, Some(200), 100, 100);
         let named = chunk(22, Some(202), 105, 100);
         let script = Script {
@@ -1615,7 +1601,7 @@ mod tests {
         let at = |p: &str| calls.iter().position(|c| c.starts_with(p)).unwrap();
         assert!(at("literal replace_repo") < at("semantic"), "{calls:?}");
         assert!(
-            calls.contains(&"semantic scope=Some(3)".to_string()),
+            calls.contains(&"semantic scope=None".to_string()),
             "{calls:?}"
         );
     }
@@ -1818,10 +1804,10 @@ mod tests {
             .provenance
             .iter()
             .any(|b| b.method == "entry" && b.detail.contains("1 resolvers")));
-        // The anchor's files join the retrieval scope (routed 1 + 2 entry files).
+        // The anchor is prioritized independently of whole-repository retrieval.
         let calls = script.calls.lock().unwrap().clone();
         assert!(
-            calls.contains(&"semantic scope=Some(3)".to_string()),
+            calls.contains(&"semantic scope=None".to_string()),
             "{calls:?}"
         );
         // The JSON carries the anchor.
