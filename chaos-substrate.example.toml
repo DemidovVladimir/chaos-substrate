@@ -11,6 +11,7 @@ database_url = "postgres://chaos:chaos@localhost:54329/chaos_substrate"
 provider = "ollama"
 model = "embeddinggemma"
 dimensions = 768
+# revision = "provider-revision" # optional explicit OpenAI model revision
 base_url = "http://localhost:11434"
 
 # Cloud alternative:

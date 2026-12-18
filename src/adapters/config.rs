@@ -28,6 +28,9 @@ pub struct EmbeddingConfig {
     pub dimensions: usize,
     #[serde(default)]
     pub base_url: Option<String>,
+    /// Explicit model revision for providers without a published digest.
+    #[serde(default)]
+    pub revision: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -91,6 +94,7 @@ impl Config {
                     model: "embeddinggemma".into(),
                     dimensions: 768,
                     base_url: None,
+                    revision: None,
                 },
                 indexing: IndexingConfig::default(),
             },
@@ -113,6 +117,9 @@ impl Config {
         }
         if let Ok(v) = env::var("CHAOS_EMBED_BASE_URL") {
             config.embedding.base_url = Some(v);
+        }
+        if let Ok(v) = env::var("CHAOS_EMBED_REVISION") {
+            config.embedding.revision = Some(v);
         }
         Ok(config)
     }

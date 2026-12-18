@@ -58,7 +58,7 @@ directory.
 | Tool | What it does | Key arguments |
 | --- | --- | --- |
 | `index` | Full index: extraction → import/call resolution → contextual chunks → embeddings → feature communities → summaries. Run once per repo. | `repo`, `--dry-run` (CLI only) |
-| `reindex` | Bring the index up to HEAD: the same git delta as `add` plus the files that import or reference a changed file. No-op when HEAD is the stamped commit and nothing is uncommitted. `force` runs a full index. Unchanged chunks keep their embeddings. | `repo`, `force` |
+| `reindex` | Bring the index up to HEAD: the same git delta as `add` plus the files that import or reference a changed file. No-op when HEAD is the stamped commit and nothing is uncommitted. `force` runs a full index. Unchanged embedding inputs keep their vectors, including line-only moves. A changed model revision refreshes missing embeddings even at the same HEAD. | `repo`, `force` |
 | `add` | Incremental index of the git delta since the last stamped run: the diff from the stamped commit to HEAD, files uncommitted now, and files uncommitted at the stamp (`--since REF` adds REF..HEAD). Content-equal files are skipped, removed ones purged, only new chunks embedded. Use after every edit, commit, pull or checkout. | `repo`, `since` |
 | `feature` | Answer one feature question from the index, without reading source. Returns feature summaries, code excerpts with line ranges, a 1-hop graph, env vars / HTTP routes / MCP tools involved. Persists the answer as a page with a visual feature map. With `repos`/`all_repos`, answers across the project's repos on one page with cross-repo links. A question naming a GraphQL field (`Mutation.createLab`), or the `entry` argument, starts the answer at that field: SDL, registration, resolver, the calls behind it, and its callers. | `question`, `repo`, `repos`, `all_repos`, `project`, `budget_tokens` (1000–16000, default 6000; across repos, split evenly between them), `persist`, `entry` |
 | `compose` | Write the feature website of a repo: an index page plus one page per feature community. Hash-gated per page. | `repo`, `out`, `limit` |
@@ -71,7 +71,7 @@ context header and an embedding; a **community** (also called a *feature*) is a 
 symbols that call and import each other more than they touch the rest of the graph; a
 **content hash** is the SHA-256 of a piece's own input. A chunk, a file, a feature summary and a
 generated page are each stored under the hash of exactly what they are made from, so an
-unchanged piece is recognised and its embedding (or page) is reused.
+unchanged piece is recognised and its embedding (or page) is reused. Exact source headers and excerpts keep their location and content hash. The embedding input retains contextual fields and source text while dropping the generated line range. The cache key includes the input fingerprint, provider, input-format version, effective model identity and vector dimensions. Ollama resolves the installed model digest. OpenAI uses the configured model ID and optional explicit `revision` (`CHAOS_EMBED_REVISION`) because it supplies no equivalent model digest. Set or bump that revision when changing an aliased OpenAI model.
 
 ## Multi-repo projects: `chaos.toml`
 

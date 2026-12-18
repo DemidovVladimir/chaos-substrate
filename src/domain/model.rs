@@ -358,9 +358,25 @@ pub struct Chunk {
 }
 
 impl Chunk {
-    /// The text that gets embedded and searched.
+    /// The embedding input retains context and body, with only the generated
+    /// location suffix removed. Exact locations remain in the source header.
+    /// Keep the SQL projection in migration 005 aligned with this format.
     pub fn text(&self) -> String {
-        format!("{}\n{}", self.header, self.body)
+        let first = self.header.split('\n').next().unwrap_or("");
+        let location = first.rsplit_once("  L").filter(|(prefix, range)| {
+            prefix.starts_with("// file: ")
+                && range.split_once('-').is_some_and(|(start, end)| {
+                    !start.is_empty()
+                        && !end.is_empty()
+                        && start.bytes().all(|byte| byte.is_ascii_digit())
+                        && end.bytes().all(|byte| byte.is_ascii_digit())
+                })
+        });
+        if let Some((prefix, _)) = location {
+            format!("{prefix}{}\n{}", &self.header[first.len()..], self.body)
+        } else {
+            format!("{}\n{}", self.header, self.body)
+        }
     }
 }
 
@@ -403,6 +419,54 @@ pub struct ModelRef {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn embedding_input_is_stable_across_line_only_moves() {
+        let body = "fn alpha() { /* café */ }";
+        let header = |range: &str| {
+            format!(
+            "// file: src/α.rs (rust)  L{range}\n// kind: function  name: alpha\n// calls: guard\n// part 2/3"
+        )
+        };
+        let make = |range: &str| {
+            let header = header(range);
+            Chunk {
+                id: Uuid::new_v4(),
+                repo_id: Uuid::nil(),
+                file_id: None,
+                node_id: None,
+                kind: ChunkKind::Part,
+                content_hash: crate::domain::chunking::content_hash(&header, body),
+                header,
+                body: body.into(),
+                line_start: None,
+                line_end: None,
+                metadata: serde_json::json!({}),
+            }
+        };
+        let original = make("9-11");
+        let moved = make("109-111");
+        assert_ne!(
+            original.content_hash, moved.content_hash,
+            "source evidence changed location"
+        );
+        assert_eq!(
+            original.text(),
+            moved.text(),
+            "identical model input must reuse the vector"
+        );
+        assert!(original.text().contains("// calls: guard"));
+        assert!(original.text().contains(body));
+        let changed = Chunk {
+            body: "fn alpha() { deny(); }".into(),
+            ..moved
+        };
+        assert_ne!(
+            original.text(),
+            changed.text(),
+            "source edit must invalidate vector"
+        );
+    }
 
     #[test]
     fn language_from_path() {

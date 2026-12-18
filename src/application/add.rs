@@ -27,8 +27,8 @@
 
 use crate::application::delta::{self, Collected, Delta, DeltaSummary, Stored};
 use crate::application::index::{
-    embed_missing, extract_and_analyze, finish_warnings, identify, push_warning, read_input,
-    rebuild_hierarchy, Deps, IndexOptions, IndexReport, RepoIdentity, SkipPathsVcs,
+    embed_missing, extract_and_analyze, finish_warnings, identify, needs_embeddings, push_warning,
+    read_input, rebuild_hierarchy, Deps, IndexOptions, IndexReport, RepoIdentity, SkipPathsVcs,
 };
 use crate::domain::model::Repo;
 use crate::domain::provenance::{source, Breadcrumb};
@@ -303,10 +303,12 @@ async fn apply(
         summary: delta.summary.clone(),
         ..Default::default()
     };
+    let finish = finish || (delta.is_empty() && needs_embeddings(deps, repo.id).await?);
     if delta.is_empty() && !finish {
         write_stamp(deps, repo, &delta, &rules, false, log).await?;
         return Ok(out);
     }
+    let model = deps.embedder.model_ref().await?;
     let before: HashMap<_, _> = deps
         .communities
         .load_communities(repo.id)
@@ -320,15 +322,20 @@ async fn apply(
         )
         .await?;
     if !merged {
-        if !finish {
+        if !finish && !needs_embeddings(deps, repo.id).await? {
             // Only unreadable new files (warned): the index is unchanged.
             write_stamp(deps, repo, &delta, &rules, false, log).await?;
             return Ok(out);
         }
+        let incomplete = Repo {
+            worktree_paths: None,
+            ..repo.clone()
+        };
+        deps.store.upsert_repo(&incomplete).await?;
         log.provenance.push(Breadcrumb::new(
             source::POSTGRES,
             "finish",
-            "the stamp was incomplete (a run that did not finish, or a stamp from before 1.4): embedding missing chunks and rebuilding the hierarchy"
+            "embedding missing chunks and rebuilding the hierarchy for an incomplete stamp or model change"
                 .to_string(),
         ));
     }
@@ -361,6 +368,7 @@ async fn apply(
         ),
     ));
 
+    deps.embedder.ensure_model(&model).await?;
     write_stamp(deps, repo, &delta, &rules, true, log).await?;
     Ok(out)
 }
@@ -829,7 +837,7 @@ mod tests {
             saved,
             vec![(
                 hash::scoped_id(repo_id, "only-this"),
-                hash::sha256_hex("only-this")
+                hash::sha256_hex("// file: only-this\nx")
             )]
         );
         let writes = store.writes.lock().unwrap().clone();
@@ -854,6 +862,7 @@ mod tests {
         // A second add right after: HEAD is the new stamp, the dirty file is
         // indexed with its current bytes — nothing to do, nothing written.
         store.writes.lock().unwrap().clear();
+        store.missing.lock().unwrap().clear(); // The preceding embedding save completed.
         store.graph.lock().unwrap().files = [
             ("src/dirty.rs", "pub fn d2() {}\n"),
             ("src/moved.rs", "pub fn m() {}\n"),

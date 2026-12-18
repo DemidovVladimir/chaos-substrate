@@ -929,6 +929,93 @@ mod tests {
         assert!(g.nodes.iter().any(|n| n.kind == NodeKind::Abi));
         assert_eq!(g.edges[0].kind, EdgeKind::UsesAbi);
 
+        // A pure location change must reuse precisely the same vector without
+        // reusing stale line metadata, in both full and incremental replacement.
+        let cache_repo = Repo {
+            id: Uuid::new_v4(),
+            name: "cache".into(),
+            root_path: "/tmp/chaos-adapter-cache".into(),
+            commit_sha: None,
+            worktree_paths: None,
+            listing_rules: None,
+        };
+        pg.upsert_repo(&cache_repo).await.unwrap();
+        let mut cached = bundle(cache_repo.id);
+        cached.chunks.truncate(1);
+        let body = cached.chunks[0].body.clone();
+        let file_id = cached.files[0].id;
+        let node_id = cached.chunks[0].node_id;
+        let with_range = |first, last| {
+            let mut c = chunk(
+                cache_repo.id,
+                file_id,
+                node_id,
+                &format!("// file: src/é.rs (rust)  L{first}-{last}\n// calls: guard"),
+                &body,
+            );
+            c.line_start = Some(first);
+            c.line_end = Some(last);
+            c
+        };
+        cached.chunks[0] = with_range(1, 3);
+        pg.replace_repo(cache_repo.id, &cached).await.unwrap();
+        let old = &cached.chunks[0];
+        pg.save_embeddings(
+            &m,
+            &[(
+                old.id,
+                crate::domain::hash::sha256_hex(&old.text()),
+                vec![1., 0., 0.],
+            )],
+        )
+        .await
+        .unwrap();
+        assert!(pg
+            .chunks_missing_embeddings(cache_repo.id, &m)
+            .await
+            .unwrap()
+            .is_empty());
+        cached.chunks[0] = with_range(101, 103);
+        pg.replace_repo(cache_repo.id, &cached).await.unwrap();
+        assert!(
+            pg.chunks_missing_embeddings(cache_repo.id, &m)
+                .await
+                .unwrap()
+                .is_empty(),
+            "line-only full replacement must reuse embeddings"
+        );
+        cached.chunks[0] = with_range(201, 203);
+        pg.merge_files(cache_repo.id, &[], &cached).await.unwrap();
+        assert!(
+            pg.chunks_missing_embeddings(cache_repo.id, &m)
+                .await
+                .unwrap()
+                .is_empty(),
+            "line-only incremental replacement must reuse embeddings"
+        );
+        let hit = pg
+            .semantic(cache_repo.id, &m, &[1., 0., 0.], None, 1)
+            .await
+            .unwrap();
+        assert_eq!(hit[0].chunk.line_start, Some(201));
+        assert_eq!(hit[0].chunk.body, body);
+        cached.chunks[0] = chunk(
+            cache_repo.id,
+            file_id,
+            node_id,
+            "// file: src/é.rs (rust)  L201-203\n// calls: guard",
+            "fn changed() {}",
+        );
+        pg.merge_files(cache_repo.id, &[], &cached).await.unwrap();
+        assert_eq!(
+            pg.chunks_missing_embeddings(cache_repo.id, &m)
+                .await
+                .unwrap()
+                .len(),
+            1,
+            "changed code requires a fresh vector"
+        );
+
         // Legacy schema detection: a 0.x table makes a plain migrate refuse.
         sqlx::raw_sql("create table analysis_runs (id int)")
             .execute(&pg.pool)

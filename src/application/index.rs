@@ -342,6 +342,22 @@ pub async fn extract_and_analyze(
     Ok((bundle, call_resolution))
 }
 
+/// A clean Git stamp can still need vectors for a changed model or input
+/// format, or after an interrupted embedding refresh.
+pub(crate) async fn needs_embeddings(deps: Deps<'_>, repo_id: Uuid) -> Result<bool> {
+    let model = deps.embedder.model_ref().await?;
+    Ok(!deps
+        .store
+        .chunks_missing_embeddings(repo_id, &model)
+        .await?
+        .is_empty()
+        || !deps
+            .communities
+            .communities_needing_summary(repo_id, &model)
+            .await?
+            .is_empty())
+}
+
 /// Counts for embedding and recovery of context-rejected inputs.
 #[derive(Default)]
 pub struct Embedded {
@@ -358,7 +374,7 @@ pub async fn embed_missing(
     repo_id: Uuid,
     provenance: &mut Vec<Breadcrumb>,
 ) -> Result<Embedded> {
-    let model = deps.embedder.model_ref();
+    let model = deps.embedder.model_ref().await?;
     let missing = deps
         .store
         .chunks_missing_embeddings(repo_id, &model)
@@ -379,9 +395,11 @@ pub async fn embed_missing(
                 );
                 let rows: Vec<_> = batch
                     .iter()
+                    .zip(texts.iter())
                     .zip(vectors)
-                    .map(|(c, v)| (c.id, c.content_hash.clone(), v))
+                    .map(|((c, text), v)| (c.id, hash::sha256_hex(text), v))
                     .collect();
+                deps.embedder.ensure_model(&model).await?;
                 deps.store.save_embeddings(&model, &rows).await?;
                 report.count += rows.len();
             }
@@ -392,6 +410,7 @@ pub async fn embed_missing(
             }
             Err(err) if err.is::<InputTooLong>() => {
                 let replacements = fit_rejected_chunk(deps.embedder, &batch[0]).await?;
+                deps.embedder.ensure_model(&model).await?;
                 deps.store
                     .replace_rejected_chunk(&batch[0], &model, &replacements)
                     .await?;
@@ -465,7 +484,7 @@ pub async fn rebuild_hierarchy(deps: Deps<'_>, repo_id: Uuid) -> Result<Hierarch
     // L1: communities, each with its composed L2 summary text and key.
     let det = detect(repo_id, &graph.nodes, &graph.edges);
     let (mut communities, members) = to_communities(&det, repo_id);
-    let model = deps.embedder.model_ref();
+    let model = deps.embedder.model_ref().await?;
     let texts: Vec<String> = {
         let ctx = SummaryContext::new(&graph.nodes, &graph.edges, &communities, &members);
         communities
@@ -508,6 +527,7 @@ pub async fn rebuild_hierarchy(deps: Deps<'_>, repo_id: Uuid) -> Result<Hierarch
             .embed(text)
             .await
             .with_context(|| format!("summary embedding for {}", c.label))?;
+        deps.embedder.ensure_model(&model).await?;
         deps.communities
             .save_summary_embedding(c.id, &model, &vector)
             .await?;
@@ -745,6 +765,7 @@ pub async fn index(deps: Deps<'_>, root: &Path, opts: IndexOptions) -> Result<In
         worktree_paths: None,
         listing_rules: None,
     };
+    let model = deps.embedder.model_ref().await?;
     deps.store.upsert_repo(&repo).await?;
     deps.store.replace_repo(ident.id, &bundle).await?;
     provenance.push(Breadcrumb::new(
@@ -768,6 +789,7 @@ pub async fn index(deps: Deps<'_>, root: &Path, opts: IndexOptions) -> Result<In
     report.communities = hier.communities.len();
     report.summaries_recomputed = hier.summaries_recomputed;
     provenance.extend(hier.provenance);
+    deps.embedder.ensure_model(&model).await?;
     deps.store
         .set_repo_stamp(ident.id, head_sha.as_deref(), &worktree_paths, &rules)
         .await?;
@@ -818,6 +840,7 @@ pub async fn reindex(deps: Deps<'_>, root: &Path, opts: IndexOptions) -> Result<
         && clean
         && existing.worktree_paths.as_ref().is_some_and(Vec::is_empty)
         && existing.listing_rules.as_deref() == Some(rules.as_str())
+        && !needs_embeddings(deps, existing.id).await?
     {
         tracing::info!(repo = %ident.root_path, "reindex skipped: HEAD is the stamp and nothing is uncommitted");
         return Ok(IndexReport {
@@ -997,7 +1020,7 @@ pub(crate) mod fakes {
             self.saved_embeddings.lock().unwrap().extend(
                 replacements
                     .iter()
-                    .map(|(c, _)| (c.id, c.content_hash.clone())),
+                    .map(|(c, _)| (c.id, hash::sha256_hex(&c.text()))),
             );
             Ok(())
         }
@@ -1734,6 +1757,40 @@ mod tests {
         assert!(store.stamps.lock().unwrap().is_empty());
         let repo = store.repo.lock().unwrap().clone().unwrap();
         assert_eq!((repo.commit_sha, repo.worktree_paths), (None, None));
+    }
+
+    #[tokio::test]
+    async fn reindex_repairs_missing_model_embeddings_at_same_head() {
+        let dir = tmp_repo();
+        let store = FakeStore::default();
+        stamped(dir.path(), &store, "abc", &[]);
+        let repo_id = store.repo.lock().unwrap().as_ref().unwrap().id;
+        *store.missing.lock().unwrap() = vec![chunk(repo_id, "model-revision-changed")];
+        let comms = FakeCommunities::default();
+        let emb = FakeEmbedder::default();
+        let ext = FakeExtractor;
+        let vcs = FakeVcs {
+            head: Some("abc".into()),
+            clean: true,
+            files: vec!["src/lib.rs".into()],
+            ..Default::default()
+        };
+        let report = reindex(
+            deps(&store, &comms, &emb, &ext, &vcs),
+            dir.path(),
+            IndexOptions::default(),
+        )
+        .await
+        .unwrap();
+        assert!(
+            !report.skipped,
+            "an unchanged HEAD is insufficient when vector identity changes"
+        );
+        assert_eq!(report.chunks_embedded, 1);
+        assert!(
+            !vcs.called("list_files"),
+            "embedding refresh does not require a source rescan"
+        );
     }
 
     #[tokio::test]

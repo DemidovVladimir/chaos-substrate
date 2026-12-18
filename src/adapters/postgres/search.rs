@@ -65,6 +65,7 @@ impl SearchStore for Postgres {
             join chunks c on c.id = e.chunk_id
             left join files f on f.id = c.file_id
             where c.repo_id = $1 and e.provider = $3 and e.model_id = $4 and e.dimensions = $5
+              and e.content_hash = c.embedding_input_hash
               and ($6::uuid[] is null or c.file_id = any($6))
             order by e.embedding <=> $2::vector, c.id
             limit $7

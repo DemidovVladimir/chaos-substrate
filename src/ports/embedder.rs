@@ -24,12 +24,22 @@ pub trait Embedder: Send + Sync {
     fn model_id(&self) -> &str;
     fn dimensions(&self) -> usize;
 
-    fn model_ref(&self) -> ModelRef {
-        ModelRef {
+    /// Storage identity of the effective model, including any revision
+    /// and input-format policy supplied by the provider adapter.
+    async fn model_ref(&self) -> Result<ModelRef> {
+        Ok(ModelRef {
             provider: self.provider().to_string(),
             model_id: self.model_id().to_string(),
             dimensions: self.dimensions(),
-        }
+        })
+    }
+
+    async fn ensure_model(&self, expected: &ModelRef) -> Result<()> {
+        anyhow::ensure!(
+            self.model_ref().await? == *expected,
+            "embedding model changed during the operation; retry with a stable model"
+        );
+        Ok(())
     }
 
     async fn embed(&self, input: &str) -> Result<Vec<f32>>;
@@ -56,8 +66,8 @@ impl<E: Embedder + ?Sized> Embedder for Arc<E> {
     fn dimensions(&self) -> usize {
         (**self).dimensions()
     }
-    fn model_ref(&self) -> ModelRef {
-        (**self).model_ref()
+    async fn model_ref(&self) -> Result<ModelRef> {
+        (**self).model_ref().await
     }
     async fn embed(&self, input: &str) -> Result<Vec<f32>> {
         (**self).embed(input).await
