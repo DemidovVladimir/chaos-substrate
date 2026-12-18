@@ -13,6 +13,16 @@ pub struct Hit {
     pub score: f32,
 }
 
+/// Named graph declarations that own code chunks.
+pub const DECLARATION_KINDS: [NodeKind; 6] = [
+    NodeKind::Function,
+    NodeKind::Method,
+    NodeKind::Type,
+    NodeKind::Interface,
+    NodeKind::Enum,
+    NodeKind::TypeAlias,
+];
+
 #[async_trait]
 pub trait SearchStore: Send + Sync {
     /// Cosine over chunk embeddings; `file_ids` restricts the candidate set (None = whole repo).
@@ -40,6 +50,11 @@ pub trait SearchStore: Send + Sync {
         file_ids: Option<&[Uuid]>,
         limit: i64,
     ) -> Result<Vec<Hit>>;
+
+    /// Case-sensitive named code declarations over the whole repository.
+    /// Return the earliest unit/part chunk of each matching node, at most
+    /// `limit` distinct declarations in stable path/line order.
+    async fn declarations(&self, repo_id: Uuid, name: &str, limit: i64) -> Result<Vec<Hit>>;
 
     /// Communities ranked by cosine of `summary_embedding`; returns (community, score).
     async fn communities_by_embedding(

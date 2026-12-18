@@ -567,6 +567,9 @@ mod tests {
         async fn literal(&self, _: Uuid, _: &str, _: Option<&[Uuid]>, _: i64) -> Result<Vec<Hit>> {
             unimplemented!()
         }
+        async fn declarations(&self, _: Uuid, _: &str, _: i64) -> Result<Vec<Hit>> {
+            unimplemented!()
+        }
         async fn communities_by_embedding(
             &self,
             _: Uuid,

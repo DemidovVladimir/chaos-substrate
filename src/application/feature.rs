@@ -5,11 +5,12 @@
 //! communities by summary embedding → GraphQL entry anchor: when the question
 //! (or `FeatureRequest.entry`) names a GraphQL field the repository defines or
 //! calls, trace it through the graph ([`super::graphql_entry`]) and trim it to
-//! its share of the budget → fused chunk
+//! its share of the budget → when no GraphQL entry is anchored, find matching
+//! code declarations for explicit identifiers → fused chunk
 //! retrieval: literal identifiers named in the question over the whole repo,
 //! then semantic and keyword over the routed files plus the files of those
-//! literal hits and of the anchor (an exact identifier outranks summary
-//! routing) → the anchor's chunks lead the excerpts → 1-hop graph expansion
+//! literal hits and of the anchor → the GraphQL entry or exact declarations
+//! lead the excerpts → 1-hop graph expansion
 //! of the top hits (minus the anchor's own edges) → env-var / HTTP-route
 //! surfaces of the involved files → pack the rest under what the anchor left
 //! of the token budget (`tokens_used` counts the anchor too) → optionally
@@ -43,6 +44,9 @@ const COMMUNITY_CANDIDATES: i64 = 5;
 const SEMANTIC_LIMIT: i64 = 40;
 const KEYWORD_LIMIT: i64 = 40;
 const LITERAL_TOTAL: usize = 20;
+const DECLARATION_TERMS: usize = 4;
+const DECLARATION_CANDIDATES: i64 = 16;
+const DECLARATIONS_PER_TERM: usize = 3;
 const FUSE_LIMIT: usize = 30;
 const EXPAND_TOP: usize = 8;
 const EXPAND_MAX_CHUNKS: usize = 10;
@@ -104,7 +108,7 @@ pub struct Excerpt {
     pub symbol: String,
     pub kind: String,
     pub score: f32,
-    /// `entry` / `semantic` / `keyword` / `literal` / `graph`.
+    /// `entry` / `declaration` / `semantic` / `keyword` / `literal` / `graph`.
     pub why: Vec<&'static str>,
     /// `header + "\n" + body`, clipped per the budget; header only when `code_truncated`
     /// and the body was dropped.
@@ -186,13 +190,7 @@ pub fn slug(s: &str) -> String {
 pub fn literal_terms(question: &str) -> Vec<String> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
-    for raw in question.split(|c: char| {
-        c.is_whitespace()
-            || matches!(
-                c,
-                ',' | ';' | '(' | ')' | '[' | ']' | '{' | '}' | '"' | '\'' | '`' | '?' | '!'
-            )
-    }) {
+    for raw in question_terms(question) {
         let tok = raw.trim_matches(|c: char| !c.is_ascii_alphanumeric());
         if tok.chars().count() < 4 || !looks_like_identifier(tok) {
             continue;
@@ -202,6 +200,66 @@ pub fn literal_terms(question: &str) -> Vec<String> {
         }
     }
     out
+}
+
+fn question_terms(question: &str) -> impl Iterator<Item = &str> {
+    question.split(|c: char| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                ',' | ';' | '(' | ')' | '[' | ']' | '{' | '}' | '"' | '\'' | '`' | '?' | '!'
+            )
+    })
+}
+
+/// Deliberately conservative: standalone lower camelCase or snake_case,
+/// preserving case and leading underscores. Paths, coordinates, acronyms
+/// and ordinary words keep their existing hybrid retrieval behavior.
+fn declaration_terms(question: &str) -> Vec<&str> {
+    let mut seen = HashSet::new();
+    question_terms(question)
+        .map(|raw| raw.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_'))
+        .filter(|term| {
+            let name = term.trim_start_matches('_');
+            name.starts_with(|c: char| c.is_ascii_lowercase())
+                && (4..=128).contains(&term.len())
+                && term.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                && (term.contains('_')
+                    || term
+                        .as_bytes()
+                        .windows(2)
+                        .any(|w| w[0].is_ascii_lowercase() && w[1].is_ascii_uppercase()))
+        })
+        .filter(|term| seen.insert(*term))
+        .take(DECLARATION_TERMS)
+        .collect()
+}
+
+async fn exact_declarations(
+    search: &dyn SearchStore,
+    repo: &Repo,
+    terms: &[&str],
+) -> Result<Vec<Hit>> {
+    let mut matches = Vec::new();
+    for name in terms {
+        let mut hits = search
+            .declarations(repo.id, name, DECLARATION_CANDIDATES)
+            .await
+            .with_context(|| format!("declaration lookup for {name}"))?;
+        // Retain distinct namesakes, preferring source definitions ahead of
+        // fixtures and tests. Stable sort keeps the adapter's path/line order.
+        hits.sort_by_key(|hit| super::entry_points::is_test_path(&hit.path));
+        hits.truncate(DECLARATIONS_PER_TERM);
+        matches.extend(hits.into_iter().enumerate());
+    }
+    // Give each named symbol its first declaration before alternatives.
+    matches.sort_by_key(|(rank, _)| *rank);
+    let mut seen = HashSet::new();
+    Ok(matches
+        .into_iter()
+        .map(|(_, hit)| hit)
+        .filter(|hit| seen.insert(hit.chunk.id))
+        .collect())
 }
 
 pub(crate) fn looks_like_identifier(tok: &str) -> bool {
@@ -292,7 +350,7 @@ async fn retrieve(
     question: &str,
     embedding: &[f32],
     file_ids: Option<&[Uuid]>,
-    entry_files: &[Uuid],
+    anchor_files: &[Uuid],
     model: &crate::domain::model::ModelRef,
 ) -> Result<Candidates> {
     let mut hit_by_chunk: HashMap<Uuid, Hit> = HashMap::new();
@@ -348,9 +406,9 @@ async fn retrieve(
         (Some(s), Some(r)) => s.len() - r.len(),
         _ => 0,
     };
-    // The GraphQL anchor's files join the scope too.
+    // Exact anchor files join the scope too.
     let scope = scope.map(|mut ids| {
-        ids.extend_from_slice(entry_files);
+        ids.extend_from_slice(anchor_files);
         ids.sort();
         ids.dedup();
         ids
@@ -527,7 +585,26 @@ pub async fn feature(
             .with_locator("nodes.metadata.qualified_name"),
         );
     }
-    let entry_files: Vec<Uuid> = entry_hits.iter().filter_map(|h| h.chunk.file_id).collect();
+    // GraphQL retains its established behavior. Without an entry, an
+    // explicit code identifier can anchor an exact graph declaration.
+    let (anchor_hits, anchor_kind, anchor_label) = if entry.is_some() || req.entry.is_some() {
+        (entry_hits, "entry", "GraphQL entry")
+    } else {
+        let terms = declaration_terms(&question);
+        let hits = exact_declarations(deps.search, repo, &terms).await?;
+        if !terms.is_empty() {
+            provenance.push(
+                Breadcrumb::new(source::GRAPH, "declaration",
+                    format!(
+                        "{} exact declarations for {} (up to {DECLARATIONS_PER_TERM} per identifier)",
+                        hits.len(), terms.join(", ")
+                    ))
+                .with_locator("nodes.name"),
+            );
+        }
+        (hits, "declaration", "declaration")
+    };
+    let anchor_files: Vec<Uuid> = anchor_hits.iter().filter_map(|h| h.chunk.file_id).collect();
 
     // --- fused retrieval ---------------------------------------------------
     let cands = retrieve(
@@ -536,7 +613,7 @@ pub async fn feature(
         &question,
         &embedding,
         file_ids.as_deref(),
-        &entry_files,
+        &anchor_files,
         &model,
     )
     .await?;
@@ -551,9 +628,9 @@ pub async fn feature(
                 cands.counts.get("keyword").copied().unwrap_or(0),
                 cands.counts.get("literal").copied().unwrap_or(0),
                 fused.len(),
-                file_ids.as_ref().map(|f| format!("{} routed + {} literal-hit files{}", f.len(), cands.literal_files, match entry_files.iter().collect::<HashSet<_>>().len() {
+                file_ids.as_ref().map(|f| format!("{} routed + {} literal-hit files{}", f.len(), cands.literal_files, match anchor_files.iter().collect::<HashSet<_>>().len() {
                     0 => String::new(),
-                    n => format!(" + {n} GraphQL entry files"),
+                    n => format!(" + {n} {anchor_label} files"),
                 })).unwrap_or_else(|| "whole repo".into())
             ),
         )
@@ -563,13 +640,24 @@ pub async fn feature(
     // --- 1-hop expansion ---------------------------------------------------
     let hit_by_chunk = cands.hit_by_chunk;
     let seed_nodes: Vec<Uuid> = {
-        let mut v: Vec<Uuid> = fused
+        // GraphQL already expands its entry separately; use exact code
+        // declarations as seeds for the ordinary one-hop expansion.
+        let declaration_seeds = anchor_hits
             .iter()
+            .filter(|_| anchor_kind == "declaration")
+            .filter_map(|h| h.chunk.node_id);
+        let mut seen = HashSet::new();
+        let mut v: Vec<Uuid> = declaration_seeds
+            .chain(
+                fused
+                    .iter()
+                    .take(EXPAND_TOP)
+                    .filter_map(|f| hit_by_chunk.get(&f.key).and_then(|h| h.chunk.node_id)),
+            )
+            .filter(|id| seen.insert(*id))
             .take(EXPAND_TOP)
-            .filter_map(|f| hit_by_chunk.get(&f.key).and_then(|h| h.chunk.node_id))
             .collect();
         v.sort();
-        v.dedup();
         v
     };
     let mut edges: Vec<Edge> = if seed_nodes.is_empty() {
@@ -605,7 +693,7 @@ pub async fn feature(
             node_ids.insert(n);
         }
     }
-    node_ids.extend(entry_hits.iter().filter_map(|h| h.chunk.node_id));
+    node_ids.extend(anchor_hits.iter().filter_map(|h| h.chunk.node_id));
     let node_id_list: Vec<Uuid> = node_ids.iter().copied().collect();
     let nodes = if node_id_list.is_empty() {
         Vec::new()
@@ -626,11 +714,11 @@ pub async fn feature(
         v.dedup();
         v
     };
-    let entry_chunk_ids: HashSet<Uuid> = entry_hits.iter().map(|h| h.chunk.id).collect();
+    let anchor_chunk_ids: HashSet<Uuid> = anchor_hits.iter().map(|h| h.chunk.id).collect();
     let fused_chunk_ids: HashSet<Uuid> = fused
         .iter()
         .map(|f| f.key)
-        .chain(entry_chunk_ids.iter().copied())
+        .chain(anchor_chunk_ids.iter().copied())
         .collect();
     let mut expansion: Vec<Chunk> = if others.is_empty() {
         Vec::new()
@@ -720,7 +808,7 @@ pub async fn feature(
         0.0
     };
     // The anchor's chunks lead, scored at the top fused score; a chunk also
-    // fused keeps its channel names after `entry`.
+    // fused keeps its channel names after the anchor reason.
     let top_fused = fused
         .iter()
         .map(|f| f.score)
@@ -730,10 +818,10 @@ pub async fn feature(
     } else {
         1.0
     };
-    let mut raws: Vec<Raw> = entry_hits
+    let mut raws: Vec<Raw> = anchor_hits
         .iter()
         .map(|h| {
-            let mut why = vec!["entry"];
+            let mut why = vec![anchor_kind];
             if let Some(f) = fused.iter().find(|f| f.key == h.chunk.id) {
                 why.extend(f.channels.iter().map(|c| c.name()));
             }
@@ -748,7 +836,7 @@ pub async fn feature(
     raws.extend(
         fused
             .iter()
-            .filter(|f| !entry_chunk_ids.contains(&f.key))
+            .filter(|f| !anchor_chunk_ids.contains(&f.key))
             .filter_map(|f| {
                 let h = hit_by_chunk.get(&f.key)?;
                 Some(Raw {
@@ -1148,6 +1236,10 @@ mod tests {
                 file_ids.map(|f| f.len())
             ));
             Ok(self.literal.clone())
+        }
+        async fn declarations(&self, _r: Uuid, name: &str, limit: i64) -> Result<Vec<Hit>> {
+            self.log(format!("declarations {name} limit={limit}"));
+            Ok(Vec::new())
         }
         async fn communities_by_embedding(
             &self,
@@ -2080,6 +2172,17 @@ mod tests {
         assert!(!third.page_cached);
         assert_ne!(third.content_hash, first.content_hash);
         assert_eq!(*pages.writes.lock().unwrap(), 2);
+    }
+
+    #[test]
+    fn declaration_terms_preserve_case_and_underscore_without_paths_or_prose() {
+        assert_eq!(
+            declaration_terms("Where is initializeAccount()? _validateUserOp link_did_batch; initializeAccount. ERC7484 GraphQL Mutation.createLab src/some_file.ts"),
+            vec!["initializeAccount", "_validateUserOp", "link_did_batch"]
+        );
+        assert!(
+            declaration_terms("Where does this registry configure trusted attesters?").is_empty()
+        );
     }
 
     #[test]

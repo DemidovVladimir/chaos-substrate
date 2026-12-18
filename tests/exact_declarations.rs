@@ -110,6 +110,15 @@ async fn check<S: IndexStore + SearchStore + CommunityStore>(store: &S) -> Resul
         "initializeAccount",
         declaration,
     );
+    let first = bundle.chunks.last().unwrap().clone();
+    bundle.chunks.push(Chunk {
+        id: hash::scoped_id(repo.id, "continuation"),
+        kind: ChunkKind::Part,
+        line_start: Some(11),
+        line_end: Some(20),
+        body: "// implementation continuation".into(),
+        ..first.clone()
+    });
     unit(
         &mut bundle,
         &repo,
@@ -125,6 +134,46 @@ async fn check<S: IndexStore + SearchStore + CommunityStore>(store: &S) -> Resul
         "function InitializeAccount() {}",
     );
     store.replace_repo(repo.id, &bundle).await?;
+    let other_path = format!("{}/independent", repo.root_path);
+    let foreign = Repo {
+        id: hash::repo_id(&other_path),
+        root_path: other_path,
+        ..repo.clone()
+    };
+    let mut foreign_bundle = IndexBundle::default();
+    unit(
+        &mut foreign_bundle,
+        &foreign,
+        "src/aaa.ts",
+        "initializeAccount",
+        declaration,
+    );
+    store.upsert_repo(&foreign).await?;
+    store.replace_repo(foreign.id, &foreign_bundle).await?;
+
+    let exact = store.declarations(repo.id, "initializeAccount", 16).await?;
+    assert_eq!(
+        exact.iter().map(|h| h.path.as_str()).collect::<Vec<_>>(),
+        ["src/account.ts", "src/other.ts"]
+    );
+    assert_eq!(exact[0].chunk.id, first.id);
+    assert_eq!(
+        store.declarations(repo.id, "initializeAccount", 1).await?[0]
+            .chunk
+            .id,
+        first.id
+    );
+    assert!(store
+        .declarations(repo.id, "initializeAccount", 0)
+        .await?
+        .is_empty());
+    assert!(store
+        .declarations(repo.id, "initializeaccount", 16)
+        .await?
+        .is_empty());
+    let alternative = store.declarations(repo.id, "InitializeAccount", 16).await?;
+    assert_eq!(alternative[0].path, "src/casing.ts");
+
     let embedder = FixtureEmbedder;
     let model = embedder.model_ref().await?;
     let embeddings: Vec<_> = bundle
@@ -177,6 +226,24 @@ async fn check<S: IndexStore + SearchStore + CommunityStore>(store: &S) -> Resul
     assert_eq!(answer.excerpts[0].path, "src/account.ts");
     assert!(answer.excerpts[0].code.contains(declaration));
     assert_eq!(answer.excerpts[1].path, "src/other.ts");
+    assert_eq!(answer.excerpts[0].why[0], "declaration");
+    assert_eq!(answer.excerpts[1].why[0], "declaration");
+    assert!(
+        answer
+            .excerpts
+            .iter()
+            .filter(|e| e.path == "src/account.ts" && e.lines[0] == 1)
+            .count()
+            == 1
+    );
+    assert_eq!(
+        answer
+            .excerpts
+            .iter()
+            .filter(|e| e.why.contains(&"declaration"))
+            .count(),
+        2
+    );
     assert!(answer.tokens_used <= 1000);
     Ok(())
 }
