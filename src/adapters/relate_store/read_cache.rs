@@ -1,17 +1,130 @@
 //! Shared published-generation cache (only used by the opt-in local runtime).
 use super::{snapshot::read_snapshot, RelateStore};
-use anyhow::Result;
-use std::{marker::PhantomData, path::Path, sync::Arc};
+use anyhow::{ensure, Context, Result};
+use std::{
+    fs,
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, Weak},
+    time::SystemTime,
+};
 
 #[derive(Default)]
-pub struct SnapshotCache;
-pub struct WriteScope<'a>(PhantomData<&'a SnapshotCache>);
+pub struct SnapshotCache {
+    state: Mutex<State>,
+    staging: tokio::sync::Mutex<()>,
+}
+
+#[derive(Default)]
+struct State {
+    generation: Option<Generation>,
+    writers: usize,
+}
+
+#[derive(PartialEq, Eq)]
+struct Identity {
+    path: PathBuf,
+    dev: u64,
+    inode: u64,
+    len: u64,
+    modified: SystemTime,
+}
+
+impl Identity {
+    fn read(path: &Path) -> Result<Self> {
+        let meta = fs::symlink_metadata(path).with_context(|| {
+            format!(
+                "read code index {}; run chaos migrate if missing",
+                path.display()
+            )
+        })?;
+        ensure!(
+            meta.is_file(),
+            "expected a regular file at {}",
+            path.display()
+        );
+        Ok(Self {
+            path: path.into(),
+            dev: meta.dev(),
+            inode: meta.ino(),
+            len: meta.len(),
+            modified: meta.modified()?,
+        })
+    }
+}
+
+struct Generation {
+    identity: Identity,
+    active: Weak<RelateStore>,
+    idle: Option<Arc<RelateStore>>,
+}
+
+pub struct WriteScope<'a>(&'a SnapshotCache);
+
+impl Drop for WriteScope<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.0.state.lock() {
+            state.writers -= 1;
+        }
+    }
+}
+
 impl SnapshotCache {
     pub fn open(&self, path: &Path) -> Result<Arc<RelateStore>> {
-        Ok(Arc::new(read_snapshot(path)?))
+        // Coalesce cold opens of large snapshots. Re-stat on both sides of the
+        // library open, because publication may race the path lookup.
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| anyhow::anyhow!("snapshot cache lock poisoned"))?;
+        loop {
+            let identity = Identity::read(path)?;
+            let keep_idle = state.writers == 0;
+            if let Some(entry) = &mut state.generation {
+                if entry.identity == identity {
+                    if let Some(active) = entry.active.upgrade() {
+                        if keep_idle && entry.idle.is_none() {
+                            entry.idle = Some(active.clone());
+                        }
+                        return Ok(active);
+                    }
+                }
+            }
+            // Existing callers own their generation until their tool finishes.
+            state.generation = None;
+            let opened = read_snapshot(path);
+            if Identity::read(path)? != identity {
+                continue;
+            }
+            let store = Arc::new(opened?);
+            tracing::debug!(path = %path.display(), "opened shared code snapshot");
+            state.generation = Some(Generation {
+                identity,
+                active: Arc::downgrade(&store),
+                idle: keep_idle.then(|| store.clone()),
+            });
+            return Ok(store);
+        }
     }
+
+    /// Serialize in-process writers asynchronously before they acquire the
+    /// on-disk staging lock, leaving runtime workers available to the writer.
+    pub async fn serialize_writes(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.staging.lock().await
+    }
+
+    /// Release the idle database while a write stages its separate copy.
+    /// Readers can still share a generation they already hold.
     pub fn before_write(&self) -> Result<WriteScope<'_>> {
-        Ok(WriteScope(PhantomData))
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| anyhow::anyhow!("snapshot cache lock poisoned"))?;
+        state.writers += 1;
+        if let Some(entry) = &mut state.generation {
+            entry.idle = None;
+        }
+        Ok(WriteScope(self))
     }
 }
 

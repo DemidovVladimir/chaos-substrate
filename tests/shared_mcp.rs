@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use std::{
     fs,
     io::{BufRead, BufReader, Write},
-    os::unix::fs::{FileTypeExt, PermissionsExt},
+    os::unix::fs::{symlink, FileTypeExt, MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
     sync::mpsc::{self, Receiver},
@@ -41,7 +41,7 @@ impl Client {
             .arg(socket)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::inherit())
             .spawn()
             .unwrap();
         let input = child.stdin.take().unwrap();
@@ -87,7 +87,8 @@ fn shared_command(config: &Path, socket: &Path) -> Command {
         .arg("mcp-shared")
         .arg("--socket")
         .arg(socket)
-        .env_remove("DATABASE_URL");
+        .env_remove("DATABASE_URL")
+        .env("RUST_LOG", "debug");
     cmd
 }
 fn start_server(config: &Path, socket: &Path, log: &Path) -> Server {
@@ -102,6 +103,7 @@ fn start_server(config: &Path, socket: &Path, log: &Path) -> Server {
     loop {
         if fs::symlink_metadata(socket)
             .is_ok_and(|m| m.file_type().is_socket() && m.permissions().mode() & 0o077 == 0)
+            && std::os::unix::net::UnixStream::connect(socket).is_ok()
         {
             return child;
         }
@@ -140,6 +142,7 @@ async fn two_proxy_clients_share_generation_and_refresh_after_publish() {
         .prefix("chaos-shared-")
         .tempdir_in("/tmp")
         .unwrap();
+    fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o700)).unwrap();
     let config = config(tmp.path());
     let db = tmp.path().join("code.rl");
     let a = tmp.path().join("a");
@@ -154,8 +157,27 @@ async fn two_proxy_clients_share_generation_and_refresh_after_publish() {
     let mut two = Client::start(&socket);
     let list = json!({"jsonrpc":"2.0","id":1,"method":"tools/list"});
     one.send(list.clone());
-    two.send(list);
-    assert_eq!(one.response(), two.response());
+    two.send(list.clone());
+    let shared_list = one.response();
+    assert_eq!(shared_list, two.response());
+
+    let mut direct = Command::new(env!("CARGO_BIN_EXE_chaos"))
+        .arg("--config")
+        .arg(&config)
+        .arg("mcp")
+        .env_remove("DATABASE_URL")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    writeln!(direct.stdin.take().unwrap(), "{list}").unwrap();
+    let direct = direct.wait_with_output().unwrap();
+    assert!(direct.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&direct.stdout).unwrap(),
+        shared_list
+    );
     one.send(compose(2, &a, &tmp.path().join("a1")));
     two.send(compose(2, &a, &tmp.path().join("a2")));
     assert_eq!(one.response()["result"]["isError"], false);
@@ -172,9 +194,23 @@ async fn two_proxy_clients_share_generation_and_refresh_after_publish() {
     one.send(json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
     one.send(json!({"jsonrpc":"2.0","id":5,"method":"ping"}));
     assert_eq!(one.response()["id"], 5);
-    drop(one);
+    // A killed server closes existing proxies even while their host keeps
+    // stdin open. A fresh server must recover the abandoned socket.
     drop(two);
     drop(server);
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Some(status) = one.child.try_wait().unwrap() {
+            assert!(!status.success());
+            break;
+        }
+        assert!(
+            Instant::now() < until,
+            "proxy did not exit after server closed"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    drop(one);
     assert_eq!(
         fs::read_to_string(&log)
             .unwrap()
@@ -188,6 +224,29 @@ async fn two_proxy_clients_share_generation_and_refresh_after_publish() {
     client.send(json!({"jsonrpc":"2.0","id":6,"method":"ping"}));
     assert_eq!(client.response()["id"], 6);
     drop(client);
+    // Finite stdio streams are half-closed and receive their final responses.
+    let mut finite = Command::new(env!("CARGO_BIN_EXE_chaos"))
+        .arg("mcp-proxy")
+        .arg("--socket")
+        .arg(&socket)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let mut input = finite.stdin.take().unwrap();
+        writeln!(input, "invalid JSON").unwrap();
+        writeln!(input, "{}", json!({"jsonrpc":"2.0","id":7,"method":"ping"})).unwrap();
+    }
+    let finite = finite.wait_with_output().unwrap();
+    assert!(finite.status.success());
+    let responses: Vec<Value> = String::from_utf8(finite.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(responses[0]["error"]["code"], -32700);
+    assert_eq!(responses[1]["id"], 7);
     drop(restarted);
 }
 #[test]
@@ -196,6 +255,7 @@ fn refuses_insecure_parent_and_unexpected_socket_file() {
         .prefix("chaos-shared-")
         .tempdir_in("/tmp")
         .unwrap();
+    fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o700)).unwrap();
     let config = config(tmp.path());
     let public = tmp.path().join("public");
     fs::create_dir(&public).unwrap();
@@ -219,4 +279,42 @@ fn refuses_insecure_parent_and_unexpected_socket_file() {
         .unwrap();
     assert!(!out.status.success());
     assert_eq!(fs::read(&unexpected).unwrap(), b"do not remove");
+    let link = tmp.path().join("link.sock");
+    symlink(&unexpected, &link).unwrap();
+    assert!(!shared_command(&config, &link)
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+    assert_eq!(fs::read(&unexpected).unwrap(), b"do not remove");
+
+    let existing = tmp.path().join("existing.sock");
+    let _listener = std::os::unix::net::UnixListener::bind(&existing).unwrap();
+    fs::set_permissions(&existing, fs::Permissions::from_mode(0o600)).unwrap();
+    let inode = fs::symlink_metadata(&existing).unwrap().ino();
+    let out = shared_command(&config, &existing).output().unwrap();
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("another server is listening"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(fs::symlink_metadata(&existing).unwrap().ino(), inode);
+    fs::set_permissions(&existing, fs::Permissions::from_mode(0o777)).unwrap();
+    assert!(!shared_command(&config, &existing)
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert!(!Command::new(env!("CARGO_BIN_EXE_chaos"))
+        .arg("mcp-proxy")
+        .arg("--socket")
+        .arg(&existing)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert_eq!(fs::symlink_metadata(&existing).unwrap().ino(), inode);
 }
