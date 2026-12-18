@@ -201,10 +201,15 @@ mod tests {
     fn compaction_growth_thresholds_are_based_on_baseline() {
         assert!(!DEFAULT_COMPACTION.should_compact(32 * MIB - 1, None));
         assert!(DEFAULT_COMPACTION.should_compact(32 * MIB, None));
-        assert!(!DEFAULT_COMPACTION.should_compact(35 * MIB, Some(20 * MIB)));
-        assert!(DEFAULT_COMPACTION.should_compact(36 * MIB, Some(20 * MIB)));
-        assert!(!DEFAULT_COMPACTION.should_compact(120 * MIB, Some(100 * MIB)));
-        assert!(DEFAULT_COMPACTION.should_compact(150 * MIB, Some(100 * MIB)));
+        // A tiny stamp change after native compaction physically needs
+        // about a second live snapshot. Do not compact on that headroom.
+        assert!(!DEFAULT_COMPACTION.should_compact(40 * MIB, Some(20 * MIB)));
+        assert!(!DEFAULT_COMPACTION.should_compact(49 * MIB, Some(20 * MIB)));
+        assert!(DEFAULT_COMPACTION.should_compact(50 * MIB, Some(20 * MIB)));
+        assert!(!DEFAULT_COMPACTION.should_compact(200 * MIB, Some(100 * MIB)));
+        assert!(DEFAULT_COMPACTION.should_compact(250 * MIB, Some(100 * MIB)));
+        assert!(!DEFAULT_COMPACTION.should_compact(18 * MIB, Some(5 * MIB)));
+        assert!(DEFAULT_COMPACTION.should_compact(21 * MIB, Some(5 * MIB)));
         assert!(!DEFAULT_COMPACTION.should_compact(10 * MIB, Some(20 * MIB)));
     }
 
@@ -257,6 +262,13 @@ mod tests {
             assert_eq!(rows.len(),1);assert_eq!(rows[0][0],str_value("vector"));assert_eq!(super::super::vector_f32(&rows[0][1])?,&[0.125,-0.5,0.75]);Ok(())
         }).unwrap();
         assert!(!adjacent(&path, ".chaos-compact").exists());
+        assert_eq!(
+            adjacent(&path, ".chaos-writer.lock")
+                .metadata()
+                .unwrap()
+                .len(),
+            24
+        );
     }
 
     #[test]
@@ -353,6 +365,11 @@ mod tests {
         let path = PathBuf::from(path);
         let stage = StagedCode::open(&path, false).unwrap();
         insert(stage.store(), "unpublished");
+        // A killed native clone can leave an incomplete regular file in its
+        // private work directory in addition to the pending generation.
+        let compact = adjacent(&path, ".chaos-compact");
+        fs::create_dir(&compact).unwrap();
+        fs::write(compact.join("code.rl"), b"partial clone").unwrap();
         fs::write(path.with_extension("ready"), b"ready").unwrap();
         loop {
             std::thread::park();
@@ -395,6 +412,10 @@ mod tests {
         );
         assert_eq!(count(&read_snapshot(&path).unwrap()), 1);
         let stage = StagedCode::open(&path, false).unwrap();
+        assert!(
+            !adjacent(&path, ".chaos-compact").exists(),
+            "next lock holder must remove killed clone staging"
+        );
         insert(stage.store(), "second");
         stage.publish().unwrap();
         assert_eq!(count(&read_snapshot(&path).unwrap()), 2);
