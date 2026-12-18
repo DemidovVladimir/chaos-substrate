@@ -351,6 +351,13 @@ name with the first hits.
 With real notes (314 facts) and one Claude Code session per request, 2.2.0 scored 96 and this
 version scored 98 out of 102 needed points.
 
+
+On a separate held-out fixture of 32 invented facts, word search with agent-generated contextual
+keywords and four native Relate vector variants each supported all 17 answerable questions and
+correctly abstained on all 10 missing answers. Contextual word search uses the existing local
+snapshot. The vector trial required extra storage and a running model. The
+[recall evaluation](tests/fixtures/native-recall.md) records the results and the reproduction steps.
+
 Things and links were measured on the same facts, with 14 questions that need several linked facts,
 asked twice: 118 of 120 points with them and 119 without, 69 and 67 calls, 395,174 and 415,956
 characters to read. These results show no clear gain in answer quality.
