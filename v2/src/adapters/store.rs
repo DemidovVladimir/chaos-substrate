@@ -24,7 +24,7 @@ use crate::domain::fact::{Fact, Moment, Past, Row};
 use crate::domain::graph::{self, Link, Thing, Things};
 use crate::domain::ontology::{Kind, Relation};
 use crate::domain::topic::Topic;
-use crate::ports::{Edit, Facts, Saved};
+use crate::ports::{Edit, Facts, Lookup, Saved};
 use anyhow::{Context, Result, bail, ensure};
 use relate::{Connection, Database, OpenMode, OpenOptions, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -63,6 +63,16 @@ const FACTS: &str = "MATCH (f:Fact) OPTIONAL MATCH (f)-[:REPLACED]->(p:Past) \
 const ABOUT: &str = "MATCH (f:Fact)-[:ABOUT]->(t:Thing) RETURN f.print, labels(t), t.name";
 
 const LINKS: &str = "MATCH (a:Thing)-[l]->(b:Thing) RETURN l.fact, a.name, type(l), b.name";
+
+const EXACT_FACT: &str = "MATCH (f:Fact {print: $print}) OPTIONAL MATCH (f)-[:REPLACED]->(p:Past) \
+     RETURN f.print, f.topic, f.text, f.words, f.added, collect(p.text), collect(p.until)";
+
+const EXACT_ABOUT: &str = "MATCH (f:Fact {print: $print})-[:ABOUT]->(t:Thing) \
+     RETURN f.print, labels(t), t.name";
+
+// Both endpoints of each link belong to the owning fact (graph::verify).
+const EXACT_LINKS: &str = "MATCH (f:Fact {print: $print})-[:ABOUT]->(a:Thing)-[l]->(b:Thing) \
+     WHERE l.fact = $print RETURN f.print, a.name, type(l), b.name";
 
 /// Looks at the words of facts and earlier versions, then steps from an
 /// earlier version to its fact. A fact counts with its best match. Count the
@@ -177,53 +187,21 @@ impl Facts for Store {
         Ok(self.read(all)?.unwrap_or_default())
     }
 
+    fn lookup(&self, print: &str, terms: &[String], limit: usize) -> Result<Lookup> {
+        let found = self.read(|db| match exact(db, print)? {
+            Some(fact) => Ok(Lookup::Known(fact)),
+            None => Ok(Lookup::Similar(search(db, terms, limit)?)),
+        })?;
+        Ok(found.unwrap_or_else(|| Lookup::Similar(Vec::new())))
+    }
+
     fn search(&self, terms: &[String], limit: usize) -> Result<Vec<Row>> {
         if terms.is_empty() || limit == 0 {
             return Ok(Vec::new());
         }
-        let initial_window = i64::try_from(limit).unwrap_or(i64::MAX / 2).min(10_000) * 2 + 1;
-        let words = text(&terms.join(" "));
-        let found = self.read(|db| {
-            let mut window = initial_window;
-            let rows = loop {
-                let rows = db
-                    .query_with_params(
-                        SEARCH,
-                        params([("words", words.clone()), ("hits", Value::Int(window))]),
-                    )?
-                    .rows;
-                if rows.len() >= limit || window == i64::MAX {
-                    break rows;
-                }
-                // A full index window can collapse to only a few facts.
-                // An incomplete window means the index exhausted its matches.
-                let scanned = rows.iter().try_fold(0, |total, row| match row.get(5) {
-                    Some(Value::Int(count)) => Ok(total + count),
-                    other => bail!("the search gave {other:?} as a match count"),
-                })?;
-                if scanned < window {
-                    break rows;
-                }
-                window = window.saturating_mul(2);
-            };
-            let hit = |r: &Vec<Value>| -> Result<(f64, Row)> {
-                let past = past(r.get(3), r.get(4))?;
-                let hit = Row {
-                    topic: Topic::parse(string(r.get(1))?)?,
-                    text: string(r.get(2))?.to_string(),
-                    replaced: past.into_iter().map(|p| p.text).collect(),
-                };
-                Ok((number(r.first())?, hit))
-            };
-            rows.iter().map(hit).collect::<Result<Vec<_>>>()
-        })?;
-        // Sorted here, so that equal scores always come in the same order.
-        let mut found = found.unwrap_or_default();
-        found.sort_by(|(a, x), (b, y)| {
-            let place = (&x.topic, &x.text).cmp(&(&y.topic, &y.text));
-            b.total_cmp(a).then(place)
-        });
-        Ok(found.into_iter().take(limit).map(|(_, row)| row).collect())
+        Ok(self
+            .read(|db| search(db, terms, limit))?
+            .unwrap_or_default())
     }
 
     fn change(&self, decide: &dyn Fn(&[Fact]) -> Result<Edit>) -> Result<Saved> {
@@ -261,10 +239,81 @@ impl Facts for Store {
     }
 }
 
+/// Search within the already-open snapshot, including the full history window.
+fn search(db: &mut Connection, terms: &[String], limit: usize) -> Result<Vec<Row>> {
+    if terms.is_empty() || limit == 0 {
+        return Ok(Vec::new());
+    }
+    let initial_window = i64::try_from(limit).unwrap_or(i64::MAX / 2).min(10_000) * 2 + 1;
+    let words = text(&terms.join(" "));
+    let mut window = initial_window;
+    let rows = loop {
+        let rows = db
+            .query_with_params(
+                SEARCH,
+                params([("words", words.clone()), ("hits", Value::Int(window))]),
+            )?
+            .rows;
+        if rows.len() >= limit || window == i64::MAX {
+            break rows;
+        }
+        // A full index window can collapse to only a few facts.
+        // An incomplete window means the index exhausted its matches.
+        let scanned = rows.iter().try_fold(0, |total, row| match row.get(5) {
+            Some(Value::Int(count)) => Ok(total + count),
+            other => bail!("the search gave {other:?} as a match count"),
+        })?;
+        if scanned < window {
+            break rows;
+        }
+        window = window.saturating_mul(2);
+    };
+    let hit = |r: &Vec<Value>| -> Result<(f64, Row)> {
+        let past = past(r.get(3), r.get(4))?;
+        let hit = Row {
+            topic: Topic::parse(string(r.get(1))?)?,
+            text: string(r.get(2))?.to_string(),
+            replaced: past.into_iter().map(|p| p.text).collect(),
+        };
+        Ok((number(r.first())?, hit))
+    };
+    let mut found = rows.iter().map(hit).collect::<Result<Vec<_>>>()?;
+    // Sorted here, so that equal scores always come in the same order.
+    found.sort_by(|(a, x), (b, y)| {
+        let place = (&x.topic, &x.text).cmp(&(&y.topic, &y.text));
+        b.total_cmp(a).then(place)
+    });
+    Ok(found.into_iter().take(limit).map(|(_, row)| row).collect())
+}
+
 /// Every fact, by topic, then by age.
 fn all(db: &mut Connection) -> Result<Vec<Fact>> {
+    let about = decode_about(db.query(ABOUT)?.rows)?;
+    let links = decode_links(db.query(LINKS)?.rows)?;
+    let facts = db.query(FACTS)?.rows;
+    decode_facts(facts, about, links)
+}
+
+/// A fingerprint seek loads metadata only when the current fact exists.
+fn exact(db: &mut Connection, print: &str) -> Result<Option<Fact>> {
+    let key = params([("print", text(print))]);
+    let facts = db.query_with_params(EXACT_FACT, key.clone())?.rows;
+    if facts.is_empty() {
+        return Ok(None);
+    }
+    ensure!(
+        facts.len() == 1,
+        "the database holds a duplicate fingerprint"
+    );
+    let about = decode_about(db.query_with_params(EXACT_ABOUT, key.clone())?.rows)?;
+    let links = decode_links(db.query_with_params(EXACT_LINKS, key)?.rows)?;
+    Ok(decode_facts(facts, about, links)?.pop())
+}
+
+/// Both read paths share the same decoding and canonical metadata order.
+fn decode_about(about_rows: Vec<Vec<Value>>) -> Result<HashMap<String, Vec<Thing>>> {
     let mut about: HashMap<String, Vec<Thing>> = HashMap::new();
-    for r in db.query(ABOUT)?.rows {
+    for r in about_rows {
         let labels = items(r.get(1))?.iter().map(|label| string(Some(label)));
         let labels = labels.collect::<Result<Vec<_>>>()?;
         let kind = labels.iter().find_map(|label| Kind::parse(label));
@@ -276,8 +325,12 @@ fn all(db: &mut Connection) -> Result<Vec<Fact>> {
         let print = string(r.first())?.to_string();
         about.entry(print).or_default().push(thing);
     }
+    Ok(about)
+}
+
+fn decode_links(link_rows: Vec<Vec<Value>>) -> Result<HashMap<String, Vec<Link>>> {
     let mut links: HashMap<String, Vec<Link>> = HashMap::new();
-    for r in db.query(LINKS)?.rows {
+    for r in link_rows {
         let name = string(r.get(2))?;
         let link = Link {
             from: string(r.get(1))?.to_string(),
@@ -288,8 +341,16 @@ fn all(db: &mut Connection) -> Result<Vec<Fact>> {
         let print = string(r.first())?.to_string();
         links.entry(print).or_default().push(link);
     }
+    Ok(links)
+}
+
+fn decode_facts(
+    fact_rows: Vec<Vec<Value>>,
+    mut about: HashMap<String, Vec<Thing>>,
+    mut links: HashMap<String, Vec<Link>>,
+) -> Result<Vec<Fact>> {
     let mut facts = Vec::new();
-    for r in db.query(FACTS)?.rows {
+    for r in fact_rows {
         let print = string(r.first())?;
         let mut fact = Fact {
             topic: Topic::parse(string(r.get(1))?)?,
@@ -464,6 +525,82 @@ mod tests {
         ];
         assert_eq!(put(&store, facts), Saved::default());
         (dir, store)
+    }
+
+    #[test]
+    fn indexed_lookup_matches_the_full_scan_and_lexical_search() {
+        use crate::domain::text::fingerprint;
+        let (dir, store) = sample();
+        let mut gym = tagged(
+            &store,
+            "Gym costs 40 euros from Nordbank.",
+            "Agreement: Gym; Account: Nordbank",
+            "Gym PAID_FROM Nordbank",
+        );
+        gym.replaced.push(Past {
+            text: "Gym costs 20 euros.".into(),
+            until: Some(Moment(1)),
+        });
+        gym.replaced.push(Past {
+            text: "Gym costs 30 euros.".into(),
+            until: None,
+        });
+        let rent = tagged(
+            &store,
+            "Rent is paid from Nordbank.",
+            "Agreement: Rent; Account: Nordbank",
+            "Rent PAID_FROM Nordbank",
+        );
+        let free = fact_of("Inbox", "No metadata.", "");
+        put(&store, vec![gym, rent, free]);
+        let file = Store::file(dir.path());
+        let before = fs::read(&file).unwrap();
+        let all = store.all().unwrap();
+        for fact in all {
+            let query = fact.text.to_uppercase();
+            let print = fingerprint(&query).unwrap();
+            assert_eq!(
+                store.lookup(&print, &terms(&query), 5).unwrap(),
+                Lookup::Known(fact)
+            );
+        }
+        for query in [
+            "Gym costs 20 euros.",
+            "rent account",
+            "nonexistent",
+            "Ложусь спать",
+        ] {
+            let print = fingerprint(query).unwrap();
+            let query_terms = terms(query);
+            assert_eq!(
+                store.lookup(&print, &query_terms, 5).unwrap(),
+                Lookup::Similar(store.search(&query_terms, 5).unwrap())
+            );
+        }
+        assert_eq!(fs::read(&file).unwrap(), before);
+    }
+
+    #[test]
+    fn one_read_remains_consistent_across_snapshot_publication() {
+        let (_dir, store) = sample();
+        let replacement = fact_of("Home", "I live in Porto.", "address city");
+        let print = replacement.fingerprint();
+        let query = terms(&replacement.text);
+        let prior = store.search(&query, 5).unwrap();
+        store
+            .read(|db| {
+                assert!(exact(db, &print)?.is_none());
+                // An ordinary writer publishes a fresh snapshot between the two
+                // queries. The read connection remains on the earlier file.
+                put(&store, vec![replacement.clone()]);
+                assert_eq!(search(db, &query, 5)?, prior);
+                assert!(exact(db, &print)?.is_none());
+                Ok(())
+            })
+            .unwrap();
+        assert!(
+            matches!(store.lookup(&print, &query, 5).unwrap(), Lookup::Known(f) if f.text == replacement.text)
+        );
     }
 
     #[test]

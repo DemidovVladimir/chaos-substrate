@@ -371,6 +371,10 @@ The release build on an Apple M4, medians over MCP, with invented facts that hav
 | `remember`, with the Markdown copy | 96 ms | 402 ms |
 | size of the database | 1.1 MB | 7.4 MB |
 
+The `check` tool seeks the indexed normalized fingerprint and reads the matching fact’s metadata.
+A miss searches for lexical alternatives in the same snapshot, so a concurrent write cannot split
+the exact result and its suggested alternatives across versions.
+
 The program is 22 MB. The time to write grows with the number of facts, because each change writes
 the whole file.
 
