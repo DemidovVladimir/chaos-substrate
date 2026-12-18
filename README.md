@@ -83,7 +83,18 @@ directory.
 | `compose` | Write the feature website of a repo: an index page plus one page per feature community. Hash-gated per page. | `repo`, `out`, `limit` |
 | `correlations` | Feature correlations. Intra-repo: features sharing files or symbols. Cross-repo (from `chaos.toml`): `package_dep`, `http_route`, `graphql_field` and `contract_abi` links, consumer → provider, with evidence and confidence. | `project`, `repos`, `min_confidence` (default 0.5) |
 
-CLI-only plumbing: `migrate [--reset]`, `doctor`, `mcp`, `help`.
+CLI-only plumbing: `migrate [--reset]`, `doctor`, `mcp`, `mcp-shared --socket <path>`, `mcp-proxy --socket <path>` (Unix), `help`.
+
+For a feature question containing a standalone identifier such as
+`initializeAccount`, `_validateUserOp` or `replace_repo`, both storage backends
+look up case-sensitive graph declarations across the repository. Up to four
+distinct identifiers are considered, with up to three matching declarations
+per identifier. The earliest code chunk of each selected declaration leads
+the excerpts with `why: ["declaration", ...]`. Matching source files also
+enter the hybrid retrieval scope. Distinct declarations with the same name
+remain separate, and source paths precede test and fixture paths among the
+bounded candidates. An existing GraphQL entry keeps its separate trace
+behavior. Declaration excerpts use the ordinary response token budget.
 
 Terms used throughout: a **chunk** is one unit of code (usually one function/type) stored with a
 context header and an embedding; a **community** (also called a *feature*) is a cluster of
@@ -136,6 +147,36 @@ other agents (replace `<abs>` and `<cfg>` with absolute paths):
 - Codex: `codex mcp add chaos-substrate -- <abs>/target/release/chaos --config <cfg> mcp`
 - Windsurf (`~/.codeium/windsurf/mcp_config.json`) and OpenCode (`~/.config/opencode/config.json`)
   take the same `command` + `args` shape; see RUNBOOK.md.
+
+### Optional shared local MCP runtime (Unix)
+
+When several agents query the same Relate code database, start one shared
+service per configuration and project. Use a short socket path in a private
+directory owned by your user (mode `0700`).
+
+```sh
+mkdir -p "$HOME/.chaos-mcp"
+chmod 700 "$HOME/.chaos-mcp"
+chaos --config /absolute/path/chaos-substrate.toml mcp-shared --socket "$HOME/.chaos-mcp/code.sock"
+```
+
+Keep that command running. Register the same release binary with each agent,
+using arguments `["mcp-proxy", "--socket", "/absolute/path/.chaos-mcp/code.sock"]`.
+The proxy exchanges the usual stdio MCP messages through the owner-only
+local socket and exits if its shared service stops. Every proxy inherits
+the service's configuration, environment, project and working directory.
+Pass explicit repository paths or configured aliases in tool calls when
+clients work in different directories. Run a separate service and socket
+for each distinct configuration or project.
+
+The shared service opens a single read-only code generation lazily and
+reuses it across clients. On atomic database publication, subsequent
+requests open the new generation while active reads finish against their
+existing one. Before staging a write, the service releases its idle
+generation. The daemon retains the read generation while idle between
+queries. A restarted service recovers its stale socket after acquiring
+its own socket lock. An existing ordinary MCP registration continues to
+use the `mcp` command.
 
 The server exposes exactly `chaos_index`, `chaos_reindex`, `chaos_add`, `chaos_feature`,
 `chaos_compose`, `chaos_correlations`, and returns the agent guide in its `initialize` response.
