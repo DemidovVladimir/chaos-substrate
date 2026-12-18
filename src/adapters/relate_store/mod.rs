@@ -9,6 +9,7 @@ pub mod codec;
 pub mod community;
 pub mod schema;
 pub mod search;
+pub mod snapshot;
 pub use codec::*;
 pub use schema::VectorKind;
 use std::time::Duration;
