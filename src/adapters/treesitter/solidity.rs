@@ -786,8 +786,7 @@ fn using_directives(parent: Node, src: &str) -> Vec<UsingFor> {
 fn last_identifier(n: Node, src: &str) -> String {
     named_children(n)
         .into_iter()
-        .filter(|c| c.kind() == "identifier")
-        .next_back()
+        .rfind(|c| c.kind() == "identifier")
         .map_or_else(
             || text(n, src).trim().to_string(),
             |i| text(i, src).trim().to_string(),
