@@ -4,7 +4,7 @@ use super::{
     RelateStore, VectorKind,
 };
 use crate::domain::model::{Chunk, Community, Edge, ModelRef, Node, NodeKind};
-use crate::ports::search_store::{Hit, SearchStore};
+use crate::ports::search_store::{Hit, SearchStore, DECLARATION_KINDS};
 use anyhow::{bail, ensure, Context, Result};
 use async_trait::async_trait;
 use relate::{Connection, Value};
@@ -282,6 +282,40 @@ impl SearchStore for RelateStore {
                     })
                 })
                 .collect()
+        })
+    }
+
+    async fn declarations(&self, repo_id: Uuid, name: &str, limit: i64) -> Result<Vec<Hit>> {
+        if search_limit(limit)? == 0 {
+            return Ok(Vec::new());
+        }
+        let parameters = params([
+            ("repo", uuid_value(repo_id)),
+            ("name", str_value(name)),
+            (
+                "kinds",
+                list(DECLARATION_KINDS.iter().map(|k| str_value(k.as_str()))),
+            ),
+            ("limit", Value::Int(limit)),
+        ]);
+        self.read(|db| {
+            let rows = db.query_with_params(
+                "MATCH (n:CodeNode {repo_id:$repo}) WHERE n.name=$name AND n.kind IN $kinds \
+                 MATCH (c:CodeChunk {node_id:n.id}) WHERE c.repo_id=$repo AND c.file_id=n.file_id \
+                     AND c.kind IN ['unit','part'] AND c.line_start IS NOT NULL \
+                 WITH n,c ORDER BY c.line_start,c.id \
+                 WITH n,collect({id:c.id,file:c.file_id,line:c.line_start})[0] AS first \
+                 MATCH (f:CodeFile {id:first.file}) \
+                 WITH first,f.path AS path ORDER BY toLower(path),path DESC,first.line,first.id LIMIT $limit \
+                 MATCH (c:CodeChunk {id:first.id}) RETURN properties(c),path \
+                 ORDER BY toLower(path),path DESC,first.line,first.id",
+                parameters,
+            )?.rows;
+            rows.iter().map(|row| Ok(Hit {
+                chunk: decode(&row[0])?,
+                path: path(&row[1])?,
+                score: 1.0,
+            })).collect()
         })
     }
 

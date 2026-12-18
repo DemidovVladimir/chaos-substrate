@@ -8,7 +8,7 @@ use super::{
     row_to_chunk, row_to_community, row_to_edge, row_to_node, vector_literal, Postgres, CHUNK_COLS,
 };
 use crate::domain::model::{Chunk, Community, Edge, ModelRef, Node, NodeKind};
-use crate::ports::search_store::{Hit, SearchStore};
+use crate::ports::search_store::{Hit, SearchStore, DECLARATION_KINDS};
 use anyhow::Result;
 use async_trait::async_trait;
 use sqlx::postgres::PgRow;
@@ -147,6 +147,34 @@ impl SearchStore for Postgres {
         .bind(limit)
         .bind(LITERAL_SCORE as f64)
         .bind(LITERAL_PER_FILE)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter().map(row_to_hit).collect()
+    }
+
+    async fn declarations(&self, repo_id: Uuid, name: &str, limit: i64) -> Result<Vec<Hit>> {
+        let kinds: Vec<_> = DECLARATION_KINDS.iter().map(|k| k.as_str()).collect();
+        let rows = sqlx::query(&format!(
+            r#"
+            select {CHUNK_COLS}, f.path, 1.0::float8 as score
+            from nodes n
+            join lateral (
+                select * from chunks c
+                where c.repo_id = n.repo_id and c.node_id = n.id and c.file_id = n.file_id
+                  and c.kind in ('unit', 'part') and c.line_start is not null
+                order by c.line_start, c.id
+                limit 1
+            ) c on true
+            join files f on f.id = c.file_id
+            where n.repo_id = $1 and n.name = $2 and n.kind = any($3)
+            order by lower(f.path) collate "C", f.path collate "C" desc, c.line_start, c.id
+            limit $4
+            "#
+        ))
+        .bind(repo_id)
+        .bind(name)
+        .bind(kinds)
+        .bind(limit)
         .fetch_all(&self.pool)
         .await?;
         rows.iter().map(row_to_hit).collect()
