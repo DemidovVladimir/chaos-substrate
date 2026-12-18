@@ -39,10 +39,56 @@ pub enum IssueState {
     Closed,
 }
 
+/// Conventional title prefix supplied by the source author. Other titles
+/// remain unclassified; no model-generated intent is asserted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeclaredKind {
+    Feat,
+    Fix,
+    Bug,
+    Docs,
+    Chore,
+    Refactor,
+    Test,
+    Perf,
+    Security,
+    Proposal,
+    Revert,
+}
+
+pub fn declared_kind(title: &str) -> Option<DeclaredKind> {
+    let prefix = title.split_once(':')?.0.trim_end_matches('!');
+    let kind = if let Some((kind, scope)) = prefix.split_once('(') {
+        if !scope.ends_with(')') {
+            return None;
+        }
+        kind
+    } else {
+        prefix
+    };
+    match kind.to_ascii_lowercase().as_str() {
+        "feat" => Some(DeclaredKind::Feat),
+        "fix" => Some(DeclaredKind::Fix),
+        "bug" => Some(DeclaredKind::Bug),
+        "docs" => Some(DeclaredKind::Docs),
+        "chore" => Some(DeclaredKind::Chore),
+        "refactor" => Some(DeclaredKind::Refactor),
+        "test" => Some(DeclaredKind::Test),
+        "perf" => Some(DeclaredKind::Perf),
+        "security" => Some(DeclaredKind::Security),
+        "proposal" => Some(DeclaredKind::Proposal),
+        "revert" => Some(DeclaredKind::Revert),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HistoryPullRequest {
     pub number: u64,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declared_kind: Option<DeclaredKind>,
     pub state: PullState,
     pub is_draft: bool,
     /// GitHub login of the opener. This is not an issue proposal author claim.
@@ -63,6 +109,8 @@ pub struct HistoryPullRequest {
 pub struct HistoryIssue {
     pub number: u64,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declared_kind: Option<DeclaredKind>,
     pub state: IssueState,
     pub opener: Option<String>,
     pub created_at: DateTime<Utc>,
@@ -141,6 +189,9 @@ pub struct HistoryCheckpoint {
     pub repository: HistoryRepository,
     pub pull_updated_at: Option<DateTime<Utc>>,
     pub issue_updated_at: Option<DateTime<Utc>>,
+    pub github_issues_enabled: bool,
+    /// Digest of the complete, ordered current ancestry for cheap no-op detection.
+    pub reachable_digest: String,
     /// Previously collected merged PR SHAs, including those out of scope at
     /// the earlier checkout, so a branch switch can backfill their file paths.
     pub merge_shas: Vec<String>,
@@ -207,6 +258,10 @@ pub enum HistoryQuery {
         query: String,
         repository: Option<String>,
     },
+    ExternalIssue {
+        workspace: String,
+        identifier: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -234,12 +289,21 @@ pub enum HistoryEvidence {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StateObservation {
+    pub state: String,
+    pub updated_at: DateTime<Utc>,
+    pub collected_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HistoryHit {
-    pub repository: String,
+    pub repository: Option<String>,
     pub record: HistoricalRecord,
     /// True only when the observed commit is in the current checkout ancestry.
     pub reachable: Option<bool>,
     /// A full provider rescan may mark a formerly observed provider item absent.
     pub present: Option<bool>,
     pub evidence: HistoryEvidence,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub state_observations: Vec<StateObservation>,
 }
