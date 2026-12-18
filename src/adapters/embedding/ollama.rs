@@ -111,7 +111,10 @@ mod tests {
             input: &inputs,
         })
         .unwrap();
-        assert_eq!(json, serde_json::json!({"model": "m", "input": ["a", "b"]}));
+        assert_eq!(
+            json,
+            serde_json::json!({"model": "m", "input": ["a", "b"], "truncate": false})
+        );
     }
 
     #[test]
@@ -126,6 +129,22 @@ mod tests {
             OllamaEmbedder::new(&cfg).unwrap().url(),
             "http://h:1/api/embed"
         );
+    }
+
+    #[test]
+    fn storage_model_key_is_versioned_and_arc_preserves_it() {
+        let cfg = EmbeddingConfig {
+            provider: EmbeddingProvider::Ollama,
+            model: "embeddinggemma".into(),
+            dimensions: 768,
+            base_url: None,
+        };
+        let embedder = std::sync::Arc::new(OllamaEmbedder::new(&cfg).unwrap());
+        assert_eq!(
+            embedder.model_ref().model_id,
+            "embeddinggemma#chaos-strict-v1"
+        );
+        assert_eq!(embedder.model_id(), "embeddinggemma");
     }
 
     #[test]

@@ -6,6 +6,18 @@ use anyhow::Result;
 use async_trait::async_trait;
 use std::sync::Arc;
 
+/// Provider rejected the full input because it exceeded the model's context.
+#[derive(Debug)]
+pub struct InputTooLong(pub String);
+
+impl std::fmt::Display for InputTooLong {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for InputTooLong {}
+
 #[async_trait]
 pub trait Embedder: Send + Sync {
     fn provider(&self) -> &'static str;

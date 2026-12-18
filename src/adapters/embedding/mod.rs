@@ -129,6 +129,36 @@ mod tests {
     }
 
     #[test]
+    fn context_rejections_are_typed_without_retrying_unrelated_errors() {
+        use crate::ports::embedder::InputTooLong;
+        let check = |provider, body: &str| {
+            ensure_success(StatusCode::BAD_REQUEST, body.into(), provider).unwrap_err()
+        };
+        let ollama = check(
+            "Ollama",
+            r#"{"error":"the input length exceeds the context length"}"#,
+        );
+        assert!(ollama.error.is::<InputTooLong>());
+        assert!(!ollama.transient);
+        let openai = check(
+            "OpenAI",
+            r#"{"error":{"message":"too long","code":"context_length_exceeded"}}"#,
+        );
+        assert!(openai.error.is::<InputTooLong>());
+        assert!(
+            !check("Ollama", r#"{"error":"invalid context configuration"}"#)
+                .error
+                .is::<InputTooLong>()
+        );
+        assert!(!check(
+            "OpenAI",
+            r#"{"error":{"message":"too long","code":"invalid_request_error"}}"#
+        )
+        .error
+        .is::<InputTooLong>());
+    }
+
+    #[test]
     fn transient_classification_by_status() {
         let check = |st: StatusCode, body: &str| ensure_success(st, body.into(), "X");
         assert_eq!(check(StatusCode::OK, "{}").unwrap(), "{}");

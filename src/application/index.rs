@@ -822,6 +822,7 @@ pub(crate) mod fakes {
         pub graph: Mutex<Graph>,
         pub missing: Mutex<Vec<Chunk>>,
         pub saved_embeddings: Mutex<Vec<(Uuid, String)>>,
+        pub replacement_chunks: Mutex<Vec<Chunk>>,
         pub purged: Mutex<Vec<String>>,
         /// Paths of the files every `merge_files` bundle carried (re-read files).
         pub merged: Mutex<Vec<String>>,
@@ -1012,6 +1013,7 @@ pub(crate) mod fakes {
         pub calls: Mutex<Vec<usize>>,
         /// Every call fails, like an unreachable embedding server.
         pub fail: bool,
+        pub max_input_bytes: Option<usize>,
     }
 
     #[async_trait]
@@ -1034,6 +1036,14 @@ pub(crate) mod fakes {
         async fn embed_batch(&self, inputs: &[String]) -> Result<Vec<Vec<f32>>> {
             anyhow::ensure!(!self.fail, "embedding failed: scripted");
             self.calls.lock().unwrap().push(inputs.len());
+            if self
+                .max_input_bytes
+                .is_some_and(|limit| inputs.iter().any(|input| input.len() > limit))
+            {
+                return Err(
+                    crate::ports::embedder::InputTooLong("scripted context limit".into()).into(),
+                );
+            }
             Ok(inputs
                 .iter()
                 .map(|s| vec![1.0, s.len() as f32, 0.5])
@@ -1374,6 +1384,59 @@ mod tests {
             "{:?}",
             report.warnings
         );
+    }
+
+    #[tokio::test]
+    async fn oversized_embedding_is_split_into_complete_utf8_source_excerpts() {
+        let store = FakeStore::default();
+        let repo_id = Uuid::new_v4();
+        let short = chunk(repo_id, "small.rs");
+        let mut large = chunk(repo_id, "large.rs");
+        large.kind = crate::domain::model::ChunkKind::Unit;
+        large.header = "// file: large.rs (rust)  L10-12".into();
+        large.body = format!(
+            "{}\n{}\n// deadline is Tuesday",
+            "😃".repeat(60),
+            "β".repeat(50)
+        );
+        large.line_start = Some(10);
+        large.line_end = Some(12);
+        large.content_hash = crate::domain::chunking::content_hash(&large.header, &large.body);
+        *store.missing.lock().unwrap() = vec![short.clone(), large.clone()];
+        let emb = FakeEmbedder {
+            max_input_bytes: Some(125),
+            ..Default::default()
+        };
+        let comms = FakeCommunities::default();
+        let ext = FakeExtractor;
+        let vcs = FakeVcs::default();
+        let done = embed_missing(
+            deps(&store, &comms, &emb, &ext, &vcs),
+            repo_id,
+            &mut Vec::new(),
+        )
+        .await
+        .unwrap();
+        let parts = store.replacement_chunks.lock().unwrap();
+        assert!(parts.len() > 2);
+        assert_eq!(
+            parts.iter().map(|c| c.body.as_str()).collect::<String>(),
+            large.body
+        );
+        assert_eq!(parts.first().unwrap().line_start, Some(10));
+        assert_eq!(parts.last().unwrap().line_end, Some(12));
+        for part in parts.iter() {
+            assert!(part.text().len() <= 125);
+            assert_eq!(
+                part.content_hash,
+                crate::domain::chunking::content_hash(&part.header, &part.body)
+            );
+            assert_ne!(part.id, large.id);
+        }
+        let saved = store.saved_embeddings.lock().unwrap();
+        assert!(saved.iter().any(|(id, _)| *id == short.id));
+        assert!(!saved.iter().any(|(id, _)| *id == large.id));
+        assert_eq!(done, parts.len() + 1);
     }
 
     #[tokio::test]
