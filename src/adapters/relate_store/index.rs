@@ -115,23 +115,102 @@ fn insert_chunks(conn: &mut Connection, chunks: &[Chunk]) -> Result<()> {
         CREATE (c:CodeChunk) SET c += r RETURN count(c)", &rows, "chunk references missing repository, file or node")
 }
 
-fn insert_edges(conn: &mut Connection, edges: &[Edge]) -> Result<()> {
-    for batch in edges.chunks(BATCH) {
-        let rows = batch.iter().map(edge_row).collect::<Result<Vec<_>>>()?;
-        conn.query_with_params(
-            "UNWIND $rows AS r
-            MATCH (:CodeRepo {id:r.repo_id}),
-                  (a:CodeNode {id:r.source_node_id,repo_id:r.repo_id}),
-                  (b:CodeNode {id:r.target_node_id,repo_id:r.repo_id})
-            WHERE a.id<>b.id
-            OPTIONAL MATCH ()-[prior:CODE_EDGE {id:r.id}]->()
-            WITH r,a,b,prior WHERE prior IS NULL
-            MERGE (a)-[e:CODE_EDGE {edge_key:r.edge_key}]->(b)
-            ON CREATE SET e += r",
-            params([("rows", list(rows))]),
-        )?;
+/// Relevant nodes and existing relationship identities are read once in the
+/// same transaction. Bound native node values allow direct graph edge creation,
+/// avoiding a correlated relationship lookup for every edge's duplicate check.
+fn insert_edges<'a>(
+    conn: &mut Connection,
+    repo: Uuid,
+    edges: impl IntoIterator<Item = &'a Edge>,
+) -> Result<()> {
+    let edges: Vec<_> = edges
+        .into_iter()
+        .filter(|edge| edge.source_node_id != edge.target_node_id)
+        .collect();
+    if edges.is_empty() {
+        return Ok(());
     }
-    Ok(())
+    let ids: Vec<_> = edges
+        .iter()
+        .flat_map(|edge| [edge.source_node_id, edge.target_node_id])
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let mut nodes = BTreeMap::new();
+    for batch in ids.chunks(BATCH) {
+        let rows = conn
+            .query_with_params(
+                "MATCH (:CodeRepo {id:$repo}), (n:CodeNode {repo_id:$repo})
+            WHERE n.id IN $ids RETURN n.id,n",
+                params([("repo", uuid_value(repo)), ("ids", uuid_list(batch))]),
+            )?
+            .rows;
+        for row in rows {
+            let [id, node] = row.as_slice() else {
+                anyhow::bail!("invalid edge endpoint row")
+            };
+            nodes.insert(
+                Uuid::parse_str(id.as_string().context("invalid edge endpoint id")?)?,
+                node.clone(),
+            );
+        }
+    }
+    let existing = conn
+        .query_with_params(
+            "MATCH ()-[e:CODE_EDGE {repo_id:$repo}]->() RETURN e.id,e.edge_key",
+            params([("repo", uuid_value(repo))]),
+        )?
+        .rows;
+    let mut used_ids = BTreeSet::new();
+    let mut used_keys = BTreeSet::new();
+    for row in existing {
+        let [id, key] = row.as_slice() else {
+            anyhow::bail!("invalid persisted edge identity")
+        };
+        used_ids.insert(Uuid::parse_str(id.as_string().context("invalid edge id")?)?);
+        used_keys.insert(Uuid::parse_str(
+            key.as_string().context("invalid edge key")?,
+        )?);
+    }
+    let mut rows = Vec::with_capacity(BATCH);
+    for edge in edges {
+        let (Some(source), Some(target)) = (
+            nodes.get(&edge.source_node_id),
+            nodes.get(&edge.target_node_id),
+        ) else {
+            continue;
+        };
+        let key = hash::edge_id(edge.source_node_id, edge.target_node_id, edge.kind.as_str());
+        if used_ids.contains(&edge.id) || used_keys.contains(&key) {
+            continue;
+        }
+        used_ids.insert(edge.id);
+        used_keys.insert(key);
+        rows.push(value_map(params([
+            ("source", source.clone()),
+            ("target", target.clone()),
+            ("props", edge_row(edge)?),
+        ])));
+        if rows.len() == BATCH {
+            create_edges(conn, &rows)?;
+            rows.clear();
+        }
+    }
+    create_edges(conn, &rows)
+}
+
+fn create_edges(conn: &mut Connection, rows: &[Value]) -> Result<()> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let result = conn
+        .query_with_params(
+            "UNWIND $rows AS r WITH r.source AS a,r.target AS b,r.props AS props
+        CREATE (a)-[e:CODE_EDGE]->(b) SET e += props RETURN count(e)",
+            params([("rows", list(rows.iter().cloned()))]),
+        )?
+        .rows;
+    expect_count(&result, rows.len(), "edge creation failed")
 }
 
 fn selected_files(
@@ -274,7 +353,7 @@ impl IndexStore for RelateStore {
             conn.query_with_params("MATCH (f:CodeFile {repo_id:$repo}) DETACH DELETE f", args)?;
             upsert_files(conn, &bundle.files)?;
             upsert_nodes(conn, &bundle.nodes)?;
-            insert_edges(conn, &bundle.edges)?;
+            insert_edges(conn, repo, bundle.edges.iter())?;
             insert_chunks(conn, &bundle.chunks)?;
             cache.restore(conn, &bundle.chunks)
         })
@@ -466,8 +545,9 @@ fn merge_reinserted(
         })
         .collect();
     upsert_nodes(conn, &nodes)?;
-    insert_edges(conn, &bundle.edges)?;
-    insert_edges(conn, incoming)?;
+    // Preserve PG conflict precedence: newly derived edges are considered
+    // before incoming edges harvested from unchanged files.
+    insert_edges(conn, repo, bundle.edges.iter().chain(incoming))?;
     let chunks: Vec<_> = bundle
         .chunks
         .iter()
