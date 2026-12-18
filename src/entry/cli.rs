@@ -2,11 +2,15 @@
 //! MCP server reuses. One tokio runtime is created in [`run`].
 
 use crate::adapters::{
-    config::{Config, Project},
+    config::{Config, Project, StorageBackend},
     embedding::build_embedder,
     fs_pages::FsPages,
     git::GitCli,
     postgres::Postgres,
+    relate_store::{
+        snapshot::{read_snapshot, StagedCode},
+        RelateStore,
+    },
     treesitter::TreeSitterExtractor,
 };
 use crate::application::{
@@ -14,7 +18,10 @@ use crate::application::{
     index::{identify, IndexOptions},
     tools::{mcp_name, tools, TOOL_NAMES},
 };
-use crate::ports::{embedder::Embedder, index_store::IndexStore, pages::PageStore};
+use crate::ports::{
+    community_store::CommunityStore, embedder::Embedder, index_store::IndexStore, pages::PageStore,
+    search_store::SearchStore,
+};
 use anyhow::{bail, Context, Result};
 use clap::{ArgAction, Parser, Subcommand};
 use serde_json::{json, Value};
@@ -129,7 +136,7 @@ pub enum Command {
         #[arg(long)]
         reset: bool,
     },
-    /// Check config, Postgres, embedder and git; exit non-zero on any failure.
+    /// Check config, the selected database backend, embedder and git; exit non-zero on any failure.
     Doctor,
     /// Serve the six tools over MCP (stdio, newline-delimited JSON-RPC).
     Mcp,
@@ -137,10 +144,14 @@ pub enum Command {
     Help,
 }
 
-/// Adapters wired once, shared by every tool call (CLI and MCP).
+/// The application ports share a single database generation per tool call.
+trait CodeStore: IndexStore + CommunityStore + SearchStore {}
+impl<T: IndexStore + CommunityStore + SearchStore> CodeStore for T {}
+
+/// Shared configuration, extraction and embedding adapters (CLI and MCP).
 pub struct Services {
     pub config: Config,
-    pub store: Postgres,
+    postgres: Option<Postgres>,
     pub embedder: Arc<dyn Embedder>,
     pub vcs: GitCli,
     pub extractor: TreeSitterExtractor,
@@ -154,12 +165,17 @@ pub struct Services {
 impl Services {
     pub async fn connect(config_path: Option<&Path>, project_path: Option<&Path>) -> Result<Self> {
         let config = Config::load(config_path)?;
-        let store = Postgres::connect(&config.storage.database_url).await?;
+        let postgres = match config.storage.backend {
+            StorageBackend::Postgres => {
+                Some(Postgres::connect(&config.storage.database_url).await?)
+            }
+            StorageBackend::Relate => None,
+        };
         let embedder = build_embedder(&config.embedding)?;
         let (project, project_dir) = load_project(project_path)?;
         Ok(Self {
             config,
-            store,
+            postgres,
             embedder,
             vcs: GitCli,
             extractor: TreeSitterExtractor,
@@ -200,10 +216,10 @@ impl Services {
         opts
     }
 
-    fn index_deps(&self) -> application::index::Deps<'_> {
+    fn index_deps<'a>(&'a self, store: &'a dyn CodeStore) -> application::index::Deps<'a> {
         application::index::Deps {
-            store: &self.store,
-            communities: &self.store,
+            store,
+            communities: store,
             embedder: self.embedder.as_ref(),
             extractor: &self.extractor,
             vcs: &self.vcs,
@@ -214,9 +230,13 @@ impl Services {
         Project::resolve_repo(self.project.as_ref(), repo)
     }
 
-    async fn indexed_repo(&self, root: &Path) -> Result<crate::domain::model::Repo> {
+    async fn indexed_repo(
+        &self,
+        store: &dyn CodeStore,
+        root: &Path,
+    ) -> Result<crate::domain::model::Repo> {
         let identity = identify(root)?;
-        self.store
+        store
             .find_repo(&identity.root_path)
             .await?
             .with_context(|| {
@@ -230,13 +250,45 @@ impl Services {
     /// Dispatch one of the six tools by bare name with JSON arguments
     /// (the MCP `tools/call` shape; the CLI builds the same arguments).
     pub async fn call_tool(&self, name: &str, args: &Value) -> Result<Value> {
-        // Checked per call, not at connect, so `chaos mcp` still starts and
-        // every tool answers with the next command to run.
-        let pending = self.store.pending_migrations().await?;
         anyhow::ensure!(
-            pending.is_empty(),
-            "the database schema is older than this binary (migrations {pending:?} not applied); run `chaos migrate`"
+            TOOL_NAMES.contains(&name),
+            "unknown tool `{name}` (expected one of {})",
+            TOOL_NAMES.join(", ")
         );
+        if let Some(postgres) = &self.postgres {
+            // Keep schema checks at the request boundary so MCP can start
+            // and report how to migrate an older database.
+            let pending = postgres.pending_migrations().await?;
+            anyhow::ensure!(
+                pending.is_empty(),
+                "the database schema is older than this binary (migrations {pending:?} not applied); run `chaos migrate`"
+            );
+            return self.run_tool(postgres, name, args).await;
+        }
+
+        let path = self.config.storage.relate_path()?;
+        let dry_run = name == "index"
+            && args
+                .get("dry_run")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+        if dry_run && !path.exists() {
+            let store = RelateStore::open(Path::new(":memory:"), true)?;
+            return self.run_tool(&store, name, args).await;
+        }
+        if !dry_run && matches!(name, "index" | "add" | "reindex") {
+            let stage = StagedCode::open(path, false)?;
+            let report = self.run_tool(stage.store(), name, args).await?;
+            if report.get("skipped").and_then(Value::as_bool) != Some(true) {
+                stage.publish()?;
+            }
+            return Ok(report);
+        }
+        let store = read_snapshot(path)?;
+        self.run_tool(&store, name, args).await
+    }
+
+    async fn run_tool(&self, store: &dyn CodeStore, name: &str, args: &Value) -> Result<Value> {
         let repo_arg = args.get("repo").and_then(Value::as_str);
         match name {
             "index" => {
@@ -246,14 +298,15 @@ impl Services {
                     .get("dry_run")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                let report = application::index::index(self.index_deps(), &root, opts).await?;
+                let report = application::index::index(self.index_deps(store), &root, opts).await?;
                 Ok(serde_json::to_value(report)?)
             }
             "reindex" => {
                 let root = self.resolve_root(repo_arg)?;
                 let mut opts = self.index_options_for(&root);
                 opts.force = args.get("force").and_then(Value::as_bool).unwrap_or(false);
-                let report = application::index::reindex(self.index_deps(), &root, opts).await?;
+                let report =
+                    application::index::reindex(self.index_deps(store), &root, opts).await?;
                 Ok(serde_json::to_value(report)?)
             }
             "add" => {
@@ -263,7 +316,8 @@ impl Services {
                     .and_then(Value::as_str)
                     .filter(|s| !s.trim().is_empty());
                 let opts = self.index_options_for(&root);
-                let report = application::add::add(self.index_deps(), &root, since, opts).await?;
+                let report =
+                    application::add::add(self.index_deps(store), &root, since, opts).await?;
                 Ok(serde_json::to_value(report)?)
             }
             "feature" => {
@@ -287,8 +341,8 @@ impl Services {
                     .filter(|e| !e.is_empty())
                     .map(str::to_string);
                 let deps = application::feature::Deps {
-                    search: &self.store,
-                    communities: &self.store,
+                    search: store,
+                    communities: store,
                     embedder: self.embedder.as_ref(),
                     pages: &self.pages,
                 };
@@ -305,7 +359,7 @@ impl Services {
                     let members = select_members(project.as_ref(), &only)?;
                     let mut selected = Vec::with_capacity(members.len());
                     for (alias, root) in members {
-                        let repo = self.indexed_repo(&root).await?;
+                        let repo = self.indexed_repo(store, &root).await?;
                         selected.push(application::project_feature::Member { alias, repo, root });
                     }
                     let name = project
@@ -320,7 +374,7 @@ impl Services {
                     return Ok(serde_json::to_value(answer)?);
                 }
                 let root = self.resolve_root(repo_arg)?;
-                let repo = self.indexed_repo(&root).await?;
+                let repo = self.indexed_repo(store, &root).await?;
                 let answer = application::feature::feature(deps, &repo, &root, req).await?;
                 Ok(serde_json::to_value(answer)?)
             }
@@ -331,20 +385,20 @@ impl Services {
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
                 if all_repos || !only.is_empty() {
-                    let report = self.compose_project(args, &only, all_repos).await?;
+                    let report = self.compose_project(store, args, &only, all_repos).await?;
                     return Ok(serde_json::to_value(report)?);
                 }
                 let root = self.resolve_root(repo_arg)?;
-                let repo = self.indexed_repo(&root).await?;
+                let repo = self.indexed_repo(store, &root).await?;
                 let out = args.get("out").and_then(Value::as_str).map(PathBuf::from);
                 let limit = args
                     .get("limit")
                     .and_then(Value::as_u64)
                     .map(|l| l as usize);
                 let deps = application::compose::Deps {
-                    store: &self.store,
-                    communities: &self.store,
-                    search: &self.store,
+                    store,
+                    communities: store,
+                    search: store,
                     pages: &self.pages,
                 };
                 let report = application::compose::compose(deps, &repo, &root, out, limit).await?;
@@ -358,7 +412,7 @@ impl Services {
                 let only = string_list(args, "repos");
                 let (project, project_dir) = self.project_arg(args)?;
                 let report = self
-                    .correlations(project, project_dir, &only, min_confidence)
+                    .correlations(store, project, project_dir, &only, min_confidence)
                     .await?;
                 Ok(serde_json::to_value(report)?)
             }
@@ -373,6 +427,7 @@ impl Services {
     /// correlations report, then the project hub page.
     async fn compose_project(
         &self,
+        store: &dyn CodeStore,
         args: &Value,
         only: &[String],
         all_repos: bool,
@@ -391,11 +446,11 @@ impl Services {
         let selected = select_members(project.as_ref(), only)?;
         let mut members = Vec::with_capacity(selected.len());
         for (alias, root) in &selected {
-            let repo = self.indexed_repo(root).await?;
+            let repo = self.indexed_repo(store, root).await?;
             let deps = application::compose::Deps {
-                store: &self.store,
-                communities: &self.store,
-                search: &self.store,
+                store,
+                communities: store,
+                search: store,
                 pages: &self.pages,
             };
             let site = application::compose::compose(deps, &repo, root, None, limit).await?;
@@ -407,7 +462,7 @@ impl Services {
             });
         }
         let correlations = self
-            .correlations(project.clone(), project_dir.clone(), only, 0.5)
+            .correlations(store, project.clone(), project_dir.clone(), only, 0.5)
             .await?;
         let out_dir = features_dir(project_dir.as_deref(), &selected[0].1);
         let questions = question_pages(&self.pages, &out_dir);
@@ -416,8 +471,8 @@ impl Services {
             .map(|p| p.name.clone())
             .unwrap_or_else(|| selected[0].0.clone());
         let deps = application::project_compose::Deps {
-            store: &self.store,
-            communities: &self.store,
+            store,
+            communities: store,
             pages: &self.pages,
         };
         application::project_compose::compose_project(
@@ -441,6 +496,7 @@ impl Services {
 
     async fn correlations(
         &self,
+        store: &dyn CodeStore,
         project: Option<Project>,
         project_dir: Option<PathBuf>,
         only: &[String],
@@ -452,7 +508,7 @@ impl Services {
         let mut unindexed = Vec::new();
         for (alias, root) in &members {
             let identity = identify(root)?;
-            match self.store.find_repo(&identity.root_path).await? {
+            match store.find_repo(&identity.root_path).await? {
                 Some(repo) => {
                     for name in package_names(&identity.root) {
                         manifests.push((alias.clone(), name));
@@ -473,8 +529,8 @@ impl Services {
         }
         let out_dir = features_dir(project_dir.as_deref(), &members[0].1);
         let deps = application::correlations::Deps {
-            store: &self.store,
-            communities: &self.store,
+            store,
+            communities: store,
             pages: &self.pages,
         };
         application::correlations::correlations(&deps, &repos, &manifests, &out_dir, min_confidence)
@@ -1132,8 +1188,21 @@ async fn run_command(cli: Cli) -> Result<()> {
         }
         Command::Migrate { reset } => {
             let config = Config::load(config_path)?;
-            let store = Postgres::connect(&config.storage.database_url).await?;
-            store.migrate(reset).await?;
+            match config.storage.backend {
+                StorageBackend::Postgres => {
+                    let store = Postgres::connect(&config.storage.database_url).await?;
+                    store.migrate(reset).await?;
+                }
+                StorageBackend::Relate => {
+                    let path = config.storage.relate_path()?;
+                    if path.exists() {
+                        read_snapshot(path)?;
+                    }
+                    if reset || !path.exists() {
+                        StagedCode::open(path, reset)?.publish()?;
+                    }
+                }
+            }
             println!(
                 "migrations applied{}",
                 if reset { " (schema reset)" } else { "" }

@@ -4,7 +4,7 @@
 > (chaos-kb, a personal knowledge base) with its own rules in `v2/AGENTS.md`.
 
 Chaos Substrate (1.0) is a Rust crate that indexes repositories (Rust, TS, JS, Python, Solidity,
-contract ABIs, GraphQL, Markdown, `.srt`/`.vtt` transcripts) into a Postgres + pgvector knowledge graph so agents answer feature questions
+contract ABIs, GraphQL, Markdown, `.srt`/`.vtt` transcripts) into a Relate or Postgres + pgvector knowledge graph so agents answer feature questions
 from the index — with code excerpts — instead of re-reading source.
 
 ## Hard rules
@@ -14,7 +14,7 @@ from the index — with code excerpts — instead of re-reading source.
 - MCP is stdio, newline-delimited JSON-RPC 2.0. Runtime is Rust only; extraction is tree-sitter
   (ABI JSON via tree-sitter-json; Markdown via pulldown-cmark, transcripts via a line scanner).
 - On an indexed target repo, use chaos tools only — no `rg`/`grep`/`ls`, no ad-hoc scripts.
-- Layering (tested in `src/main.rs`): `domain` -> nothing; `ports` -> domain;
+- Layering (tested in `src/lib.rs`): `domain` -> nothing; `ports` -> domain;
   `application` -> domain + ports; `adapters` implement ports; `entry` wires everything.
 
 ## Six tools (CLI `chaos <name>` / MCP `chaos_<name>`; schemas in `src/application/tools.rs`)
@@ -36,7 +36,7 @@ text, page), so an unchanged piece is recognised and reused.
 
 ## Config and workflow
 
-`chaos-substrate.toml` (`[storage] database_url`; `[embedding] provider = "ollama"|"open_ai"`, `model`,
+`chaos-substrate.toml` (`[storage] backend = "relate", path` or `database_url` for PostgreSQL; `[embedding] provider = "ollama"|"open_ai"`, `model`,
 `dimensions`, `base_url`; optional `[indexing] skip_dirs`, Foundry `libs` skipped by path anyway) or env
 `DATABASE_URL`, `CHAOS_EMBED_PROVIDER|MODEL|DIMENSIONS|BASE_URL`.
 A project is a `chaos.toml` next to the repos: `name` + `[[repos]]` with `alias` and `path`.

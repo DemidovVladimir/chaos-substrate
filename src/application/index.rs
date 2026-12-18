@@ -492,7 +492,7 @@ pub async fn rebuild_hierarchy(deps: Deps<'_>, repo_id: Uuid) -> Result<Hierarch
     let mut provenance = Vec::new();
     let graph = deps.store.load_graph(repo_id).await?;
     provenance.push(Breadcrumb::new(
-        source::POSTGRES,
+        source::CODE_INDEX,
         "load_graph",
         format!(
             "{} files, {} nodes, {} edges",
@@ -790,7 +790,7 @@ pub async fn index(deps: Deps<'_>, root: &Path, opts: IndexOptions) -> Result<In
     deps.store.upsert_repo(&repo).await?;
     deps.store.replace_repo(ident.id, &bundle).await?;
     provenance.push(Breadcrumb::new(
-        source::POSTGRES,
+        source::CODE_INDEX,
         "replace_repo",
         format!(
             "{} files, {} nodes, {} edges, {} chunks persisted",
@@ -815,7 +815,7 @@ pub async fn index(deps: Deps<'_>, root: &Path, opts: IndexOptions) -> Result<In
         .set_repo_stamp(ident.id, head_sha.as_deref(), &worktree_paths, &rules)
         .await?;
     provenance.push(Breadcrumb::new(
-        source::POSTGRES,
+        source::CODE_INDEX,
         "set_repo_stamp",
         format!(
             "commit {}, {} uncommitted paths",

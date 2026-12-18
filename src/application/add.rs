@@ -344,7 +344,7 @@ async fn apply(
         };
         deps.store.upsert_repo(&incomplete).await?;
         log.provenance.push(Breadcrumb::new(
-            source::POSTGRES,
+            source::CODE_INDEX,
             "finish",
             "embedding missing chunks and rebuilding the hierarchy for an incomplete stamp or model change"
                 .to_string(),
@@ -498,7 +498,7 @@ async fn merge(
         .await?;
     out.purged = purge_paths.len();
     log.provenance.push(Breadcrumb::new(
-        source::POSTGRES,
+        source::CODE_INDEX,
         "merge_files",
         format!(
             "{} paths purged, {} files / {} nodes / {} chunks merged",
@@ -533,7 +533,7 @@ async fn write_stamp(
         .set_repo_stamp(repo.id, delta.head.as_deref(), &delta.worktree, rules)
         .await?;
     log.provenance.push(Breadcrumb::new(
-        source::POSTGRES,
+        source::CODE_INDEX,
         "set_repo_stamp",
         format!(
             "commit {}, {} uncommitted paths",

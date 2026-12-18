@@ -160,7 +160,7 @@ pub async fn compose(
     let graph = deps.store.load_graph(repo.id).await.context("load graph")?;
     provenance.push(
         Breadcrumb::new(
-            source::POSTGRES,
+            source::CODE_INDEX,
             "load",
             format!(
                 "{} communities, {} member rows, {} nodes, {} edges",

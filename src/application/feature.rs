@@ -434,7 +434,7 @@ pub async fn feature(
         };
         warnings.push(format!("{reason}; falling back to whole-repo search"));
         provenance
-            .push(Breadcrumb::new(source::POSTGRES, "route", reason).with_locator("communities"));
+            .push(Breadcrumb::new(source::CODE_INDEX, "route", reason).with_locator("communities"));
     } else {
         let pairs: Vec<(Uuid, f32)> = scored.iter().map(|(c, s)| (c.id, *s)).collect();
         let routed = fusion::route_communities(&pairs, ROUTE_FLOOR, ROUTE_MIN, ROUTE_MAX);
@@ -543,7 +543,7 @@ pub async fn feature(
     let fused = fusion::fuse(cands.channels, FUSE_LIMIT);
     provenance.push(
         Breadcrumb::new(
-            source::POSTGRES,
+            source::CODE_INDEX,
             "hybrid",
             format!(
                 "semantic {} / keyword {} / literal {} hits fused to {} (weights 1.0/0.6/0.4, scope: {}; literal: whole repo)",
