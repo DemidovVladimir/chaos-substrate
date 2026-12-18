@@ -1181,6 +1181,7 @@ mod tests {
         communities: Vec<(Community, f32)>,
         all_communities: Vec<Community>,
         file_ids: Vec<Uuid>,
+        respect_semantic_scope: bool,
         semantic: Vec<Hit>,
         keyword: Vec<Hit>,
         literal: Vec<Hit>,
@@ -1212,6 +1213,18 @@ mod tests {
             _l: i64,
         ) -> Result<Vec<Hit>> {
             self.log(format!("semantic scope={:?}", file_ids.map(|f| f.len())));
+            if self.respect_semantic_scope {
+                return Ok(self
+                    .semantic
+                    .iter()
+                    .filter(|hit| {
+                        file_ids.is_none_or(|ids| {
+                            hit.chunk.file_id.is_some_and(|file| ids.contains(&file))
+                        })
+                    })
+                    .cloned()
+                    .collect());
+            }
             Ok(self.semantic.clone())
         }
         async fn keyword(
@@ -1422,6 +1435,35 @@ mod tests {
             "question embedded exactly once"
         );
         out
+    }
+
+    #[tokio::test]
+    async fn natural_question_retains_evidence_outside_routed_community() {
+        let target = chunk(20, Some(200), 105, 100);
+        let script = Script {
+            communities: vec![(community(10, "unrelated", "different feature"), 0.95)],
+            file_ids: vec![id(100)],
+            respect_semantic_scope: true,
+            semantic: vec![hit(target, 0.9)],
+            nodes: vec![node(200, 105, NodeKind::Method, "validate")],
+            ..Default::default()
+        };
+        let out = run(
+            &script,
+            &MemPages::default(),
+            FeatureRequest {
+                persist: false,
+                ..FeatureRequest::new("where is account user operation validation implemented")
+            },
+        )
+        .await;
+        assert_eq!(out.features[0].label, "unrelated");
+        assert!(
+            out.excerpts
+                .iter()
+                .any(|excerpt| excerpt.symbol == "validate"),
+            "a strong community route must not hide a valid semantic source"
+        );
     }
 
     #[tokio::test]
