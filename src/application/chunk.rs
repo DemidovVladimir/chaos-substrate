@@ -11,7 +11,7 @@
 use crate::application::analyze::{file_stable_id, Analyzed, Unit};
 use crate::application::entry_points::is_test_path;
 use crate::domain::chunking::{
-    self, HeaderInput, FILE_HEAD_MAX_CHARS, MAX_CHUNK_CHARS, TARGET_CHUNK_CHARS,
+    self, HeaderInput, SourceSpan, FILE_HEAD_MAX_CHARS, MAX_CHUNK_CHARS, TARGET_CHUNK_CHARS,
 };
 use crate::domain::hash;
 use crate::domain::model::{Chunk, ChunkKind};
@@ -165,7 +165,7 @@ pub async fn build_chunks(
         let Some(content) = by_path.get(file.path.as_str()) else {
             continue;
         };
-        let mut parts = file_head_parts(content, &head.free_ranges, FILE_HEAD_MAX_CHARS);
+        let mut parts = file_head_parts_with_spans(content, &head.free_ranges, FILE_HEAD_MAX_CHARS);
         // A test file's top level is test bodies, not a file head: one part,
         // so dozens of parts do not crowd real code out of retrieval.
         if is_test_path(&file.path) {
@@ -179,7 +179,7 @@ pub async fn build_chunks(
             .collect();
         let stable_id = file_stable_id(&file.path);
         let n = parts.len();
-        for (i, (body, line_start, line_end)) in parts.into_iter().enumerate() {
+        for (i, (body, line_start, line_end, spans)) in parts.into_iter().enumerate() {
             let header = chunking::render_header(&HeaderInput {
                 path: &file.path,
                 language: file.language.as_str(),
@@ -195,13 +195,14 @@ pub async fn build_chunks(
                 abi: None,
             });
             // One part keeps the historical id and metadata; parts are `1..=n`.
-            let (header, part, metadata) = if n == 1 {
+            let (header, part, mut metadata) = if n == 1 {
                 let meta = json!({"imports": head.imports.len(), "ranges": head.free_ranges.len()});
                 (header, 0, meta)
             } else {
                 let meta = json!({"imports": head.imports.len(), "ranges": head.free_ranges.len(), "part": i + 1, "parts": n});
                 (chunking::part_header(&header, i + 1, n), i + 1, meta)
             };
+            metadata["source_spans"] = serde_json::json!(spans);
             let content_hash = chunking::content_hash(&header, &body);
             let id = hash::scoped_id(repo_id, &format!("{content_hash}:{stable_id}:{part}"));
             chunks.push(Chunk {
@@ -331,11 +332,25 @@ fn enforce_cap(body: &str, segments: &[(usize, usize)], cap: usize) -> Vec<(usiz
 /// `(body, line_start, line_end)`. A file whose head fits in `max` yields
 /// exactly one part, identical to the historical single `file_head`. Empty
 /// when there is nothing but whitespace.
+#[cfg(test)]
 fn file_head_parts(
     content: &str,
     free_ranges: &[(usize, usize)],
     max: usize,
 ) -> Vec<(String, usize, usize)> {
+    file_head_parts_with_spans(content, free_ranges, max)
+        .into_iter()
+        .map(|(body, start, end, _)| (body, start, end))
+        .collect()
+}
+
+type HeadPart = (String, usize, usize, Vec<SourceSpan>);
+
+fn file_head_parts_with_spans(
+    content: &str,
+    free_ranges: &[(usize, usize)],
+    max: usize,
+) -> Vec<HeadPart> {
     let mut ranges: Vec<(usize, usize)> = free_ranges
         .iter()
         .map(|&(s, e)| (s.min(content.len()), e.min(content.len())))
@@ -347,15 +362,14 @@ fn file_head_parts(
         let line_end = 1 + count_newlines(content[..end].trim_end());
         (line_start, line_end.max(line_start))
     };
-    let mut parts: Vec<(String, usize, usize)> = Vec::new();
+    let mut parts: Vec<HeadPart> = Vec::new();
     // The open part: (body, first byte, end byte of its last range).
-    let mut cur: Option<(String, usize, usize)> = None;
-    let flush = |cur: &mut Option<(String, usize, usize)>,
-                 parts: &mut Vec<(String, usize, usize)>| {
-        if let Some((body, first, last)) = cur.take() {
+    let mut cur: Option<HeadPart> = None;
+    let flush = |cur: &mut Option<HeadPart>, parts: &mut Vec<HeadPart>| {
+        if let Some((body, first, last, spans)) = cur.take() {
             if !body.trim().is_empty() {
                 let (ls, le) = lines(first, last);
-                parts.push((body, ls, le));
+                parts.push((body, ls, le, spans));
             }
         }
     };
@@ -365,20 +379,35 @@ fn file_head_parts(
             continue;
         }
         let text = text.trim_end_matches('\n');
-        let joined_len = cur.as_ref().map(|(body, _, last)| {
+        let joined_len = cur.as_ref().map(|(body, _, last, _)| {
             body.len() + if *last == s { 1 } else { RANGE_GAP.len() } + text.len()
         });
         match joined_len {
             Some(len) if len <= max => {
-                let (body, _, last) = cur.as_mut().expect("checked above");
+                let (body, _, last, spans) = cur.as_mut().expect("checked above");
                 body.push_str(if *last == s { "\n" } else { RANGE_GAP });
+                let start = body.len();
                 body.push_str(text);
+                spans.push(SourceSpan {
+                    start,
+                    end: body.len(),
+                    line_start: lines(s, e).0 as i32,
+                });
                 *last = e;
             }
             _ => {
                 flush(&mut cur, &mut parts);
                 if text.len() <= max {
-                    cur = Some((text.to_string(), s, e));
+                    cur = Some((
+                        text.to_string(),
+                        s,
+                        e,
+                        vec![SourceSpan {
+                            start: 0,
+                            end: text.len(),
+                            line_start: lines(s, e).0 as i32,
+                        }],
+                    ));
                 } else {
                     for (ps, pe) in chunking::line_split(text, max) {
                         let piece = &text[ps..pe];
@@ -386,7 +415,17 @@ fn file_head_parts(
                             continue;
                         }
                         let (ls, le) = lines(s + ps, s + pe);
-                        parts.push((piece.trim_end_matches('\n').to_string(), ls, le));
+                        let piece = piece.trim_end_matches('\n');
+                        parts.push((
+                            piece.to_string(),
+                            ls,
+                            le,
+                            vec![SourceSpan {
+                                start: 0,
+                                end: piece.len(),
+                                line_start: ls as i32,
+                            }],
+                        ));
                     }
                 }
             }
@@ -887,7 +926,16 @@ mod tests {
                 )
             )
         );
-        assert_eq!(c.metadata, json!({"imports": 0, "ranges": 2}));
+        assert_eq!(c.metadata["imports"], 0);
+        assert_eq!(c.metadata["ranges"], 2);
+        let [first, second] = chunking::split_rejected(c).unwrap();
+        assert_eq!(first.body, "use std::fmt;");
+        assert_eq!(second.body, "static X: u8 = 1;");
+        assert_eq!(first.line_start, Some(1));
+        // The second fragment's own source position, not the synthetic gap.
+        assert_eq!(second.line_start, Some(2));
+        assert_eq!(first.line_end, Some(1));
+        assert_eq!(second.line_end, Some(2));
     }
 
     /// Every language splits a long head instead of cutting it at the cap.

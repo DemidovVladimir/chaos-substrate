@@ -2,6 +2,7 @@
 
 use super::{http_client, post_json_with_retry, validate_dimensions};
 use crate::adapters::config::EmbeddingConfig;
+use crate::domain::model::ModelRef;
 use crate::ports::embedder::Embedder;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -41,6 +42,7 @@ impl OllamaEmbedder {
 struct Request<'a> {
     model: &'a str,
     input: &'a [String],
+    truncate: bool,
 }
 
 #[derive(Deserialize)]
@@ -75,6 +77,14 @@ impl Embedder for OllamaEmbedder {
         self.dimensions
     }
 
+    fn model_ref(&self) -> ModelRef {
+        ModelRef {
+            provider: self.provider().into(),
+            model_id: format!("{}#chaos-strict-v1", self.model_id()),
+            dimensions: self.dimensions(),
+        }
+    }
+
     async fn embed(&self, input: &str) -> Result<Vec<f32>> {
         Ok(self.embed_batch(&[input.to_string()]).await?.remove(0))
     }
@@ -90,6 +100,7 @@ impl Embedder for OllamaEmbedder {
             &Request {
                 model: &self.model,
                 input: inputs,
+                truncate: false,
             },
             "Ollama",
         )
@@ -109,9 +120,13 @@ mod tests {
         let json = serde_json::to_value(Request {
             model: "m",
             input: &inputs,
+            truncate: false,
         })
         .unwrap();
-        assert_eq!(json, serde_json::json!({"model": "m", "input": ["a", "b"]}));
+        assert_eq!(
+            json,
+            serde_json::json!({"model": "m", "input": ["a", "b"], "truncate": false})
+        );
     }
 
     #[test]
@@ -126,6 +141,22 @@ mod tests {
             OllamaEmbedder::new(&cfg).unwrap().url(),
             "http://h:1/api/embed"
         );
+    }
+
+    #[test]
+    fn storage_model_key_is_versioned_and_arc_preserves_it() {
+        let cfg = EmbeddingConfig {
+            provider: EmbeddingProvider::Ollama,
+            model: "embeddinggemma".into(),
+            dimensions: 768,
+            base_url: None,
+        };
+        let embedder = std::sync::Arc::new(OllamaEmbedder::new(&cfg).unwrap());
+        assert_eq!(
+            embedder.model_ref().model_id,
+            "embeddinggemma#chaos-strict-v1"
+        );
+        assert_eq!(embedder.model_id(), "embeddinggemma");
     }
 
     #[test]
