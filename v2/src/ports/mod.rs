@@ -11,6 +11,10 @@ pub trait Facts {
     /// Every current fact, by topic, then by age.
     fn all(&self) -> Result<Vec<Fact>>;
 
+    /// The current fact keyed by `print`, or up to `limit` lexical matches
+    /// for `terms`. The exact lookup and the alternatives share one snapshot.
+    fn lookup(&self, print: &str, terms: &[String], limit: usize) -> Result<Lookup>;
+
     /// What the facts say that hold any of `terms` (a trailing `*` means any ending) in
     /// their text, topic, words or earlier versions, best match first, at
     /// most `limit`.
@@ -22,6 +26,13 @@ pub trait Facts {
     /// the ontology ([`graph::verify`]) is refused. An empty edit writes
     /// nothing.
     fn change(&self, decide: &dyn Fn(&[Fact]) -> Result<Edit>) -> Result<Saved>;
+}
+
+/// An exact hit contains all stored metadata. A miss contains lexical matches.
+#[derive(Debug, PartialEq)]
+pub enum Lookup {
+    Known(Fact),
+    Similar(Vec<Row>),
 }
 
 /// Facts to take out, by fingerprint and with their earlier versions, then

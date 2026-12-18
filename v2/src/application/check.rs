@@ -1,9 +1,10 @@
 //! `check`: is this fact stored? Yes only for the same words; otherwise the
 //! stored facts that share words with it, for the caller to judge.
 
-use super::{Kb, same};
+use super::{Kb, fingerprint};
 use crate::domain::fact::{Fact, Row};
 use crate::domain::text;
+use crate::ports::Lookup;
 use anyhow::Result;
 use serde::Serialize;
 
@@ -24,10 +25,10 @@ pub struct CheckReport {
 
 impl Kb<'_> {
     pub fn check(&self, text: &str) -> Result<CheckReport> {
-        let fact = same(&self.facts.all()?, text)?.cloned();
-        let facts = match fact {
-            Some(_) => None,
-            None => Some(self.facts.search(&text::terms(text), SIMILAR)?),
+        let print = fingerprint(text)?;
+        let (fact, facts) = match self.facts.lookup(&print, &text::terms(text), SIMILAR)? {
+            Lookup::Known(fact) => (Some(fact), None),
+            Lookup::Similar(rows) => (None, Some(rows)),
         };
         Ok(CheckReport {
             known: fact.is_some(),
@@ -58,6 +59,24 @@ mod tests {
                 "links": ["I HAS Penicillin allergy"],
                 "added": "1970-01-01",
             }})
+        );
+    }
+
+    #[test]
+    fn a_miss_takes_its_alternatives_from_one_snapshot() {
+        let memory = Memory::sample();
+        let report = memory.kb().check("change the oil").unwrap();
+        assert!(!report.known);
+        assert_eq!(
+            report.facts.unwrap()[0].text,
+            "I change the oil every 10 000 km."
+        );
+        // A replacement may publish between any two reads. The result of an
+        // exact miss and its suggested alternatives must describe one snapshot.
+        assert_eq!(
+            memory.reads.get(),
+            1,
+            "check re-read the store for alternatives"
         );
     }
 
