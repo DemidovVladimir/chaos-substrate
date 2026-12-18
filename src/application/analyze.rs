@@ -984,10 +984,8 @@ impl Sdl<'_, '_> {
             (c, CONF_RESOLVES_BOUND)
         } else if let Some(c) = only(&roots) {
             (c, CONF_RESOLVES_UNIQUE)
-        } else if let Some(c) = only(&all) {
-            (c, CONF_RESOLVES_UNIQUE)
         } else {
-            return None;
+            (only(&all)?, CONF_RESOLVES_UNIQUE)
         };
         self.canonical(coordinate).map(|r| (r, conf))
     }
