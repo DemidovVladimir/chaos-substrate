@@ -164,6 +164,18 @@ pub enum Command {
     Doctor,
     /// Serve the code and history tools over MCP (stdio, newline-delimited JSON-RPC).
     Mcp,
+    /// Serve multiple local MCP clients using one configured backend.
+    #[cfg(unix)]
+    McpShared {
+        #[arg(long)]
+        socket: PathBuf,
+    },
+    /// Connect stdio MCP to an existing private local shared server.
+    #[cfg(unix)]
+    McpProxy {
+        #[arg(long)]
+        socket: PathBuf,
+    },
     /// Print the agent guide (tools + workflow). Needs no config or database.
     Help,
 }
@@ -176,6 +188,8 @@ impl<T: IndexStore + CommunityStore + SearchStore> CodeStore for T {}
 pub struct Services {
     pub config: Config,
     postgres: Option<Postgres>,
+    #[cfg(unix)]
+    shared_snapshots: Option<crate::adapters::relate_store::read_cache::SnapshotCache>,
     pub embedder: Arc<dyn Embedder>,
     pub vcs: GitCli,
     pub extractor: TreeSitterExtractor,
@@ -200,6 +214,8 @@ impl Services {
         Ok(Self {
             config,
             postgres,
+            #[cfg(unix)]
+            shared_snapshots: None,
             embedder,
             vcs: GitCli,
             extractor: TreeSitterExtractor,
@@ -207,6 +223,22 @@ impl Services {
             project,
             project_dir,
         })
+    }
+
+    #[cfg(unix)]
+    pub(super) fn with_shared_reads(mut self) -> Self {
+        if self.postgres.is_none() {
+            self.shared_snapshots = Some(Default::default());
+        }
+        self
+    }
+
+    fn code_snapshot(&self, path: &Path) -> Result<Arc<RelateStore>> {
+        #[cfg(unix)]
+        if let Some(cache) = &self.shared_snapshots {
+            return cache.open(path);
+        }
+        Ok(Arc::new(read_snapshot(path)?))
     }
 
     fn index_options(&self) -> IndexOptions {
@@ -317,16 +349,28 @@ impl Services {
             && args.get("force").and_then(Value::as_bool) != Some(true)
         {
             let root = self.resolve_root(args.get("repo").and_then(Value::as_str))?;
-            let store = read_snapshot(path)?;
+            let store = self.code_snapshot(path)?;
             let opts = self.index_options_for(&root);
-            if let Some(report) =
-                application::index::reindex_if_current(self.index_deps(&store), &root, &opts)
-                    .await?
+            if let Some(report) = application::index::reindex_if_current(
+                self.index_deps(store.as_ref()),
+                &root,
+                &opts,
+            )
+            .await?
             {
                 return Ok(serde_json::to_value(report)?);
             }
         }
         if !dry_run && matches!(name, "index" | "add" | "reindex") {
+            #[cfg(unix)]
+            let (_writer, _write_scope) = match &self.shared_snapshots {
+                Some(cache) => {
+                    let writer = cache.serialize_writes().await;
+                    let scope = cache.before_write()?;
+                    (Some(writer), Some(scope))
+                }
+                None => (None, None),
+            };
             let stage = StagedCode::open(path, false)?;
             let report = self.run_tool(stage.store(), name, args).await?;
             if report.get("skipped").and_then(Value::as_bool) != Some(true) {
@@ -334,8 +378,8 @@ impl Services {
             }
             return Ok(report);
         }
-        let store = read_snapshot(path)?;
-        self.run_tool(&store, name, args).await
+        let store = self.code_snapshot(path)?;
+        self.run_tool(store.as_ref(), name, args).await
     }
 
     async fn run_tool(&self, store: &dyn CodeStore, name: &str, args: &Value) -> Result<Value> {
@@ -1336,6 +1380,13 @@ async fn run_command(cli: Cli) -> Result<()> {
             let services = Services::connect(config_path, project_path).await?;
             super::mcp::serve(services).await
         }
+        #[cfg(unix)]
+        Command::McpShared { socket } => {
+            let services = Services::connect(config_path, project_path).await?;
+            super::mcp_shared::serve(services, &socket).await
+        }
+        #[cfg(unix)]
+        Command::McpProxy { socket } => super::mcp_shared::proxy(&socket).await,
         Command::Index { dry_run } => {
             let services = Services::connect(config_path, project_path).await?;
             let v = services

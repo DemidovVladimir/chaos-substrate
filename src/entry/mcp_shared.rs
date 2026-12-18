@@ -1,0 +1,252 @@
+//! Opt-in, owner-only local transport for shared MCP services.
+use super::{cli::Services, mcp};
+use anyhow::{bail, ensure, Context, Result};
+use serde_json::Value;
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, BufRead, BufReader, Write},
+    net::Shutdown,
+    os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    thread,
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader as AsyncBufReader},
+    net::{UnixListener, UnixStream},
+};
+
+// A socketpair supplies the effective user ID through kernel peer credentials
+// without a platform-specific unsafe call or external process.
+fn current_uid() -> Result<u32> {
+    let (stream, _peer) = UnixStream::pair()?;
+    Ok(stream.peer_cred()?.uid())
+}
+
+fn private_owner(meta: &fs::Metadata, uid: u32) -> bool {
+    meta.uid() == uid && meta.mode() & 0o077 == 0
+}
+
+fn private_socket_path(path: &Path, uid: u32, create: bool) -> Result<PathBuf> {
+    let name = path
+        .file_name()
+        .context("expected a Unix socket filename")?;
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    if create && !parent.exists() {
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(parent)?;
+    }
+    let meta = fs::symlink_metadata(parent).context("inspect private socket directory")?;
+    ensure!(
+        meta.is_dir() && private_owner(&meta, uid),
+        "socket directory must be private and owned by the current user: {}",
+        parent.display()
+    );
+    Ok(parent.canonicalize()?.join(name))
+}
+
+fn socket_metadata(path: &Path, uid: u32) -> Result<Option<fs::Metadata>> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => {
+            ensure!(
+                meta.file_type().is_socket() && private_owner(&meta, uid),
+                "expected a private socket owned by the current user: {}",
+                path.display()
+            );
+            Ok(Some(meta))
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn socket_lock(path: &Path, uid: u32) -> Result<File> {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".lock");
+    let path = PathBuf::from(name);
+    match fs::symlink_metadata(&path) {
+        Ok(meta) => ensure!(
+            meta.is_file() && private_owner(&meta, uid),
+            "expected a private socket lock file: {}",
+            path.display()
+        ),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(&path)?;
+    let meta = lock.metadata()?;
+    ensure!(
+        meta.is_file() && private_owner(&meta, uid),
+        "expected a private socket lock file"
+    );
+    lock.try_lock()
+        .context("another shared MCP server holds the socket lock")?;
+    Ok(lock)
+}
+
+struct ServerSocket {
+    listener: UnixListener,
+    path: PathBuf,
+    dev: u64,
+    inode: u64,
+    _lock: File,
+}
+
+impl ServerSocket {
+    async fn bind(path: &Path, uid: u32) -> Result<Self> {
+        let path = private_socket_path(path, uid, true)?;
+        let lock = socket_lock(&path, uid)?;
+        if socket_metadata(&path, uid)?.is_some() {
+            match tokio::time::timeout(Duration::from_secs(1), UnixStream::connect(&path)).await {
+                Ok(Ok(_)) => bail!("another server is listening at {}", path.display()),
+                Ok(Err(error))
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+                    ) =>
+                {
+                    fs::remove_file(&path)?;
+                }
+                Ok(Err(error)) => return Err(error).context("check existing Unix socket"),
+                Err(error) => return Err(error).context("timed out checking existing Unix socket"),
+            }
+        }
+        let listener = UnixListener::bind(&path).context("bind shared MCP Unix socket")?;
+        let meta = fs::symlink_metadata(&path)?;
+        let server = Self {
+            listener,
+            path,
+            dev: meta.dev(),
+            inode: meta.ino(),
+            _lock: lock,
+        };
+        fs::set_permissions(&server.path, fs::Permissions::from_mode(0o600))?;
+        Ok(server)
+    }
+}
+
+impl Drop for ServerSocket {
+    fn drop(&mut self) {
+        // Keep the lock file itself, so subsequent processes cannot acquire a
+        // different lock inode. Never unlink an unrelated replacement socket.
+        if fs::symlink_metadata(&self.path).is_ok_and(|meta| {
+            meta.file_type().is_socket() && meta.dev() == self.dev && meta.ino() == self.inode
+        }) {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+async fn client(services: &Services, stream: UnixStream) -> Result<()> {
+    let (read, mut write) = stream.into_split();
+    let mut reader = AsyncBufReader::new(read);
+    let mut line = Vec::new();
+    while reader.read_until(b'\n', &mut line).await? != 0 {
+        while matches!(line.last(), Some(b'\r' | b'\n')) {
+            line.pop();
+        }
+        if !line.is_empty() {
+            let response = match serde_json::from_slice(&line) {
+                Ok(request) => mcp::handle(services, &request).await,
+                Err(error) => Some(mcp::json_error(
+                    Value::Null,
+                    -32700,
+                    &format!("parse error: {error}"),
+                )),
+            };
+            if let Some(response) = response {
+                write.write_all(&serde_json::to_vec(&response)?).await?;
+                write.write_all(b"\n").await?;
+                write.flush().await?;
+            }
+        }
+        line.clear();
+    }
+    Ok(())
+}
+
+pub async fn serve(services: Services, path: &Path) -> Result<()> {
+    let uid = current_uid()?;
+    let socket = ServerSocket::bind(path, uid).await?;
+    let services = Arc::new(services.with_shared_reads());
+    tracing::info!(path = %socket.path.display(), "shared MCP server on private Unix socket");
+    loop {
+        let (stream, _) = socket.listener.accept().await?;
+        match stream.peer_cred() {
+            Ok(peer) if peer.uid() == uid => {
+                let services = services.clone();
+                tokio::spawn(async move {
+                    if let Err(error) = client(&services, stream).await {
+                        tracing::debug!(%error, "shared MCP client disconnected");
+                    }
+                });
+            }
+            _ => tracing::warn!("rejected shared MCP connection without matching user credentials"),
+        }
+    }
+}
+
+/// Transparently tunnel newline-delimited stdio with half-close at input EOF.
+/// Use a regular thread for stdin so server shutdown can still terminate this
+/// process when the MCP host has left stdin open.
+pub async fn proxy(path: &Path) -> Result<()> {
+    let uid = current_uid()?;
+    let path = private_socket_path(path, uid, false)?;
+    ensure!(
+        socket_metadata(&path, uid)?.is_some(),
+        "shared MCP socket is missing: {}",
+        path.display()
+    );
+    let stream = UnixStream::connect(&path)
+        .await
+        .context("connect to shared MCP server")?;
+    ensure!(
+        stream.peer_cred()?.uid() == uid,
+        "shared MCP server has different user credentials"
+    );
+    let stream = stream.into_std()?;
+    stream.set_nonblocking(false)?;
+    let mut writer = stream.try_clone()?;
+    let input_eof = Arc::new(AtomicBool::new(false));
+    let flag = input_eof.clone();
+    let input = thread::spawn(move || -> io::Result<()> {
+        let result = io::copy(&mut io::stdin().lock(), &mut writer);
+        if result.is_ok() {
+            flag.store(true, Ordering::Release);
+        }
+        let shutdown = writer.shutdown(Shutdown::Write);
+        result?;
+        shutdown
+    });
+    let mut reader = BufReader::new(stream);
+    let mut stdout = io::stdout().lock();
+    let mut line = Vec::new();
+    while reader.read_until(b'\n', &mut line)? != 0 {
+        stdout.write_all(&line)?;
+        stdout.flush()?;
+        line.clear();
+    }
+    ensure!(
+        input_eof.load(Ordering::Acquire) || input.is_finished(),
+        "shared MCP server closed the connection"
+    );
+    input
+        .join()
+        .map_err(|_| anyhow::anyhow!("MCP proxy input thread panicked"))??;
+    Ok(())
+}

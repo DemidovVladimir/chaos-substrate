@@ -2,6 +2,8 @@
 pub mod cli;
 pub mod doctor;
 pub mod mcp;
+#[cfg(unix)]
+pub mod mcp_shared;
 
 /// Cross-track contract, end to end: the tree-sitter extractors feed
 /// `analyze`, and `contract_abi` reads what the Solidity side writes
