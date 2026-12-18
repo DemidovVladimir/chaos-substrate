@@ -233,7 +233,10 @@ mod tests {
             .replace_communities(repo, std::slice::from_ref(&moved), &[(second, member)])
             .await
             .unwrap();
-        assert_eq!(store.load_communities(repo).await.unwrap(), [moved.clone()]);
+        assert_eq!(
+            store.load_communities(repo).await.unwrap(),
+            std::slice::from_ref(&moved)
+        );
         assert!(store
             .communities_needing_summary(repo, &model)
             .await
@@ -244,7 +247,10 @@ mod tests {
             .replace_communities(repo, &[moved.clone(), moved.clone()], &[])
             .await
             .is_err());
-        assert_eq!(store.load_communities(repo).await.unwrap(), [moved.clone()]);
+        assert_eq!(
+            store.load_communities(repo).await.unwrap(),
+            std::slice::from_ref(&moved)
+        );
         assert!(store
             .communities_needing_summary(repo, &model)
             .await
