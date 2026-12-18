@@ -92,9 +92,9 @@ impl Delta {
 
     /// A file the listing has: re-read it unless the disk holds exactly the
     /// indexed content.
-    fn check_listed(&mut self, root: &Path, path: &str, stored: &Stored) {
+    fn check_listed(&mut self, root: &Path, path: &str, stored: &Stored, reread: bool) {
         if let Some(indexed) = stored.get(path) {
-            if same_content(&root.join(path), indexed) {
+            if !reread && same_content(&root.join(path), indexed) {
                 self.summary.unchanged += 1;
                 return;
             }
@@ -163,7 +163,7 @@ pub fn collect(
     };
     if repo.listing_rules.as_deref() != Some(rules) {
         return fallback(
-            "the indexing rules changed since the stamp (skip_dirs or the indexable languages)"
+            "the indexing rules changed since the stamp (skip_dirs, indexable languages or chunking policy)"
                 .into(),
         );
     }
@@ -301,13 +301,15 @@ pub fn stamp_paths(
 /// Content-hash reconcile of `scopes` (`None` = the whole repository): listed
 /// files that are new or differ from the index are re-read, indexed files at
 /// or below a scope that the listing does not have are purged. Returns
-/// `(listed, gone)`.
+/// `(listed, gone)`. A strategy change re-reads listed sources even when their
+/// content hashes match.
 pub fn reconcile(
     vcs: &dyn Vcs,
     root: &Path,
     scopes: Option<&BTreeSet<String>>,
     stored: &Stored,
     skip_dirs: &[String],
+    reread: bool,
     delta: &mut Delta,
 ) -> Result<(usize, usize)> {
     let listed: BTreeSet<String> = match scopes {
@@ -335,7 +337,7 @@ pub fn reconcile(
         }
     }
     for p in &listed {
-        delta.check_listed(root, p, stored);
+        delta.check_listed(root, p, stored, reread);
     }
     Ok((listed.len(), gone))
 }
@@ -386,7 +388,15 @@ impl Pending {
             summary,
             ..Default::default()
         };
-        reconcile(vcs, root, Some(&scopes), stored, skip_dirs, &mut delta)?;
+        reconcile(
+            vcs,
+            root,
+            Some(&scopes),
+            stored,
+            skip_dirs,
+            false,
+            &mut delta,
+        )?;
         Ok(delta)
     }
 }

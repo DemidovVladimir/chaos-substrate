@@ -163,6 +163,22 @@ pub fn plan_segments(body: &str, segments: &[(usize, usize)]) -> Vec<(usize, usi
     out
 }
 
+/// Pack adjacent complete, cap-enforced source segments from left to right.
+/// Gaps and the cap remain boundaries; no vector calculation is needed.
+pub fn pack_adjacent(segments: &[(usize, usize)], cap: usize) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = Vec::with_capacity(segments.len());
+    for &(s, e) in segments {
+        if let Some(last) = out.last_mut() {
+            if last.1 == s && e - last.0 <= cap {
+                last.1 = e;
+                continue;
+            }
+        }
+        out.push((s, e));
+    }
+    out
+}
+
 /// Greedy left-to-right merge of adjacent segments while their vectors' cosine
 /// is ≥ `threshold` and the accumulated size stays ≤ [`TARGET_CHUNK_CHARS`].
 /// `vectors[i]` is the embedding of `segments[i]`; a missing vector never merges.
@@ -388,6 +404,15 @@ pub fn split_rejected(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packing_retains_contiguous_boundaries_and_gaps() {
+        assert_eq!(
+            pack_adjacent(&[(0, 3), (3, 7), (7, 11), (13, 15)], 7),
+            [(0, 7), (7, 11), (13, 15)]
+        );
+        assert_eq!(pack_adjacent(&[], 7), []);
+    }
 
     #[test]
     fn header_renders_and_omits_empty_lines() {
