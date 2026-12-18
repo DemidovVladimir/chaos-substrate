@@ -1546,6 +1546,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn reindex_repairs_missing_model_embeddings_at_same_head() {
+        let dir = tmp_repo();
+        let store = FakeStore::default();
+        stamped(dir.path(), &store, "abc", &[]);
+        let repo_id = store.repo.lock().unwrap().as_ref().unwrap().id;
+        *store.missing.lock().unwrap() = vec![chunk(repo_id, "model-revision-changed")];
+        let comms = FakeCommunities::default();
+        let emb = FakeEmbedder::default();
+        let ext = FakeExtractor;
+        let vcs = FakeVcs {
+            head: Some("abc".into()),
+            clean: true,
+            files: vec!["src/lib.rs".into()],
+            ..Default::default()
+        };
+        let report = reindex(
+            deps(&store, &comms, &emb, &ext, &vcs),
+            dir.path(),
+            IndexOptions::default(),
+        )
+        .await
+        .unwrap();
+        assert!(
+            !report.skipped,
+            "an unchanged HEAD is insufficient when vector identity changes"
+        );
+        assert_eq!(report.chunks_embedded, 1);
+        assert!(
+            !vcs.called("list_files"),
+            "embedding refresh does not require a source rescan"
+        );
+    }
+
+    #[tokio::test]
     async fn reindex_noop_rule() {
         let dir = tmp_repo();
         let store = FakeStore::default();
