@@ -369,7 +369,6 @@ pub struct Embedded {
 /// Batches that succeed follow the existing cache and persistence path. A
 /// provider context rejection isolates the offending input by halving the
 /// batch; smaller source chunks are published together only when all fit.
-
 pub async fn embed_missing(
     deps: Deps<'_>,
     repo_id: Uuid,
