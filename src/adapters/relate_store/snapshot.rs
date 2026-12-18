@@ -470,6 +470,64 @@ mod tests {
         assert!(!path.exists());
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn no_successful_write_preserves_published_generation_and_read_cache() {
+        use super::super::read_cache::SnapshotCache;
+        use std::sync::Arc;
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("code.rl");
+        let initial = StagedCode::open(&path, false).unwrap();
+        // Schema creation alone is sufficient to publish a new database.
+        initial.publish().unwrap();
+        let cache = SnapshotCache::default();
+        let reader = cache.open(&path).unwrap();
+        let before = fs::read(&path).unwrap();
+        let stage = StagedCode::open(&path, false).unwrap();
+        assert_eq!(count(stage.store()), 0);
+        stage.publish().unwrap();
+        assert!(
+            Arc::ptr_eq(&reader, &cache.open(&path).unwrap()),
+            "read-only staging replaced the generation"
+        );
+        assert_eq!(fs::read(&path).unwrap(), before);
+        let stage = StagedCode::open(&path, false).unwrap();
+        let failed: Result<()> = stage.store().write(|c| {
+            c.query("CREATE (:CodeRepo {id:'failed',root_path:'/failed'})")?;
+            anyhow::bail!("injected rollback");
+        });
+        assert!(failed.is_err());
+        stage.publish().unwrap();
+        assert!(
+            Arc::ptr_eq(&reader, &cache.open(&path).unwrap()),
+            "rolled-back write replaced the generation"
+        );
+        assert_eq!(fs::read(&path).unwrap(), before);
+        let stage = StagedCode::open(&path, false).unwrap();
+        stage
+            .store()
+            .ensure_vector_index(super::super::VectorKind::Chunk, 3)
+            .unwrap();
+        stage.publish().unwrap();
+        let updated = cache.open(&path).unwrap();
+        assert!(
+            !Arc::ptr_eq(&reader, &updated),
+            "successful schema write did not publish"
+        );
+        assert!(updated
+            .read(|c| super::super::VectorKind::Chunk.exists(c, 3))
+            .unwrap());
+        StagedCode::open(&path, true).unwrap().publish().unwrap();
+        let reset = cache.open(&path).unwrap();
+        assert!(
+            !Arc::ptr_eq(&updated, &reset),
+            "schema reset did not publish"
+        );
+        assert!(!reset
+            .read(|c| super::super::VectorKind::Chunk.exists(c, 3))
+            .unwrap());
+    }
+
     #[test]
     fn failed_generation_preserves_last_published_bytes() {
         let tmp = tempfile::tempdir().unwrap();

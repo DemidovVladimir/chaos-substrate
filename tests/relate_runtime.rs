@@ -144,6 +144,20 @@ fn dry_run_without_graph_has_no_persistent_state() {
 
 #[tokio::test]
 async fn current_reindex_can_skip_while_another_writer_stages() {
+    current_delta_can_skip("reindex", false).await;
+}
+
+#[tokio::test]
+async fn excluded_dirt_add_can_skip_while_another_writer_stages() {
+    current_delta_can_skip("add", true).await;
+}
+
+#[tokio::test]
+async fn excluded_dirt_reindex_can_skip_while_another_writer_stages() {
+    current_delta_can_skip("reindex", true).await;
+}
+
+async fn current_delta_can_skip(command: &str, dirty: bool) {
     use chaos_substrate::{
         adapters::{config::IndexingConfig, relate_store::snapshot::StagedCode},
         application::index::{identify, IndexOptions},
@@ -218,12 +232,21 @@ dimensions = 1536
     stage.publish().unwrap();
     let before = fs::read(&path).unwrap();
     let writer = StagedCode::open(&path, false).unwrap();
+    #[cfg(unix)]
+    let inode = {
+        use std::os::unix::fs::MetadataExt;
+        path.metadata().unwrap().ino()
+    };
+    if dirty {
+        fs::create_dir_all(repo.join("target")).unwrap();
+        fs::write(repo.join("target/generated.md"), "excluded generated page").unwrap();
+    }
     let mut child = Command::new(env!("CARGO_BIN_EXE_chaos"))
         .arg("--config")
-        .arg(config)
+        .arg(&config)
         .arg("--repo")
-        .arg(repo)
-        .arg("reindex")
+        .arg(&repo)
+        .arg(command)
         .env("OPENAI_API_KEY", "test-no-network-needed")
         .env_remove("CHAOS_EMBED_PROVIDER")
         .env_remove("CHAOS_EMBED_MODEL")
@@ -244,7 +267,7 @@ dimensions = 1536
     if child.try_wait().unwrap().is_none() {
         child.kill().unwrap();
         child.wait().unwrap();
-        panic!("a current read-only reindex waited for an unrelated writer");
+        panic!("a current read-only {command} waited for an unrelated writer");
     }
     let output = child.wait_with_output().unwrap();
     assert!(
@@ -253,7 +276,26 @@ dimensions = 1536
         String::from_utf8_lossy(&output.stderr)
     );
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(report["skipped"], true);
+    if !dirty {
+        assert_eq!(report["skipped"], true);
+    } else {
+        assert_eq!(report["delta"]["uncommitted"], 0);
+        assert_eq!(report["chunks_embedded"], 0);
+        if command == "add" {
+            assert_eq!(report["changed"], 0);
+            assert_eq!(report["read"], 0);
+            assert_eq!(report["purged"], 0);
+        } else {
+            assert_eq!(report["skipped"], false);
+            assert_eq!(report["files"], 0);
+        }
+    }
     assert!(fs::read(&path).unwrap() == before);
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!(path.metadata().unwrap().ino(), inode);
+    }
     drop(writer);
 }
