@@ -24,6 +24,8 @@ pub struct StorageConfig {
     pub database_url: String,
     #[serde(default)]
     pub path: Option<PathBuf>,
+    #[serde(default)]
+    pub history_path: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -39,6 +41,21 @@ impl StorageConfig {
         self.path
             .as_deref()
             .context("storage.path is required for the Relate backend")
+    }
+
+    /// History is an independently published source graph.
+    pub fn history_path(&self) -> Result<PathBuf> {
+        if let Some(path) = &self.history_path {
+            return Ok(path.clone());
+        }
+        anyhow::ensure!(
+            self.backend == StorageBackend::Relate,
+            "set storage.history_path to enable history with PostgreSQL"
+        );
+        let path = self.relate_path()?;
+        let mut filename = path.as_os_str().to_os_string();
+        filename.push(".history.rl");
+        Ok(PathBuf::from(filename))
     }
 }
 
@@ -109,6 +126,7 @@ impl Config {
                 storage: StorageConfig {
                     backend: StorageBackend::Postgres,
                     path: None,
+                    history_path: None,
                     database_url: env::var("DATABASE_URL")
                         .context("DATABASE_URL is required without chaos-substrate.toml")?,
                 },
@@ -146,6 +164,23 @@ impl Config {
                     config.storage.path = Some(env::current_dir()?.join(directory).join(graph));
                 }
             }
+        }
+        if let Some(history) = config.storage.history_path.as_mut() {
+            anyhow::ensure!(
+                !history.as_os_str().is_empty(),
+                "storage.history_path must name a file"
+            );
+            if history.is_relative() {
+                let directory = path
+                    .as_deref()
+                    .and_then(Path::parent)
+                    .unwrap_or(Path::new("."));
+                *history = env::current_dir()?.join(directory).join(&*history);
+            }
+            anyhow::ensure!(
+                config.storage.path.as_ref() != Some(history),
+                "history and code index paths must be distinct"
+            );
         }
         if let Ok(v) = env::var("CHAOS_EMBED_PROVIDER") {
             config.embedding.provider = match v.as_str() {

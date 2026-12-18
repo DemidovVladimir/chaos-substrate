@@ -4,7 +4,7 @@ version = "1.4.0"
 edition = "2021"
 rust-version = "1.99"
 license = "Apache-2.0"
-description = "Knowledge-graph memory for multi-repository projects: tree-sitter extraction, contextual chunking, pgvector retrieval, six agent tools."
+description = "Knowledge-graph memory for multi-repository projects: tree-sitter extraction, contextual chunking, Relate or pgvector retrieval, compact source provenance."
 
 [[bin]]
 name = "chaos"

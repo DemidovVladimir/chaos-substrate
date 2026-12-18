@@ -6,6 +6,7 @@ use crate::adapters::{
     embedding::build_embedder,
     fs_pages::FsPages,
     git::GitCli,
+    history::{GitHubHistorySource, RelateHistoryStore},
     postgres::Postgres,
     relate_store::{
         snapshot::{read_snapshot, StagedCode},
@@ -18,9 +19,10 @@ use crate::application::{
     index::{identify, IndexOptions},
     tools::{mcp_name, tools, TOOL_NAMES},
 };
+use crate::domain::history::{HistoryBatch, HistoryQuery};
 use crate::ports::{
-    community_store::CommunityStore, embedder::Embedder, index_store::IndexStore, pages::PageStore,
-    search_store::SearchStore,
+    community_store::CommunityStore, embedder::Embedder, history::HistoryStore,
+    index_store::IndexStore, pages::PageStore, search_store::SearchStore,
 };
 use anyhow::{bail, Context, Result};
 use clap::{ArgAction, Parser, Subcommand};
@@ -35,7 +37,7 @@ use std::{
 #[command(
     name = "chaos",
     version,
-    about = "Chaos Substrate — knowledge-graph memory for multi-repository projects (six agent tools)",
+    about = "Chaos Substrate — knowledge-graph memory for multi-repository projects (code and history tools)",
     disable_help_subcommand = true
 )]
 pub struct Cli {
@@ -130,6 +132,28 @@ pub enum Command {
         #[arg(long, num_args = 1..)]
         repos: Vec<String>,
     },
+    /// Refresh compact Git and GitHub history, including observed issue links.
+    HistorySync {
+        /// Refresh all repositories declared in the project.
+        #[arg(long)]
+        all_repos: bool,
+        /// Reconcile all visible GitHub records with a complete source scan.
+        #[arg(long)]
+        full: bool,
+    },
+    /// Import normalized, source-backed HistoryBatch records from a JSON array.
+    HistoryImport {
+        /// Local file containing the normalized collection.
+        batch: PathBuf,
+    },
+    /// Look up source-backed historical records, with a typed JSON query.
+    #[command(name = "history", visible_alias = "history-query")]
+    HistoryQuery {
+        /// See `chaos help` for query variants.
+        query: String,
+        #[arg(long, default_value_t = application::history::HISTORY_RESULTS)]
+        limit: usize,
+    },
     /// Apply database migrations.
     Migrate {
         /// Drop and recreate the schema first (required to leave a legacy 0.x schema).
@@ -138,7 +162,7 @@ pub enum Command {
     },
     /// Check config, the selected database backend, embedder and git; exit non-zero on any failure.
     Doctor,
-    /// Serve the six tools over MCP (stdio, newline-delimited JSON-RPC).
+    /// Serve the code and history tools over MCP (stdio, newline-delimited JSON-RPC).
     Mcp,
     /// Print the agent guide (tools + workflow). Needs no config or database.
     Help,
@@ -247,7 +271,7 @@ impl Services {
             })
     }
 
-    /// Dispatch one of the six tools by bare name with JSON arguments
+    /// Dispatch a tool by bare name with JSON arguments
     /// (the MCP `tools/call` shape; the CLI builds the same arguments).
     pub async fn call_tool(&self, name: &str, args: &Value) -> Result<Value> {
         anyhow::ensure!(
@@ -255,6 +279,15 @@ impl Services {
             "unknown tool `{name}` (expected one of {})",
             TOOL_NAMES.join(", ")
         );
+        if name == "history" {
+            let query: HistoryQuery =
+                serde_json::from_value(args.get("query").cloned().context("query is required")?)?;
+            let limit = args
+                .get("limit")
+                .and_then(Value::as_u64)
+                .unwrap_or(application::history::HISTORY_RESULTS as u64);
+            return history_query(&self.config, &query, usize::try_from(limit)?);
+        }
         if let Some(postgres) = &self.postgres {
             // Keep schema checks at the request boundary so MCP can start
             // and report how to migrate an older database.
@@ -786,7 +819,7 @@ fn expand_members(base: &Path, globs: &[String]) -> Vec<PathBuf> {
 /// The agent guide printed by `chaos help` and sent as MCP `instructions`.
 pub fn agent_guide() -> String {
     let mut s = format!(
-        "Chaos Substrate {} — persistent code knowledge memory (six tools).\n\
+        "Chaos Substrate {} — persistent code and historical knowledge memory.\n\
          Each tool is a CLI subcommand (`chaos <name>`) and an MCP tool (`chaos_<name>`).\n\n",
         env!("CARGO_PKG_VERSION")
     );
@@ -1173,6 +1206,19 @@ fn init_tracing(verbose: u8) {
         .try_init();
 }
 
+fn history_query(config: &Config, query: &HistoryQuery, limit: usize) -> Result<Value> {
+    let path = config.storage.history_path()?;
+    anyhow::ensure!(
+        path.is_file(),
+        "history graph {} is not indexed; run chaos history-sync",
+        path.display()
+    );
+    let store = RelateHistoryStore::open(path)?;
+    Ok(serde_json::to_value(application::history::search(
+        &store, query, limit,
+    )?)?)
+}
+
 /// Parse the command line, build one tokio runtime and dispatch.
 pub fn run() -> Result<()> {
     let cli = Cli::parse();
@@ -1202,6 +1248,66 @@ async fn run_command(cli: Cli) -> Result<()> {
                 std::process::exit(2);
             }
             Ok(())
+        }
+        Command::HistorySync { all_repos, full } => {
+            anyhow::ensure!(
+                !all_repos || cli.repo.is_none(),
+                "choose --all-repos or --repo"
+            );
+            let config = Config::load(config_path)?;
+            let (project, _) = load_project(project_path)?;
+            let members = if all_repos {
+                anyhow::ensure!(project.is_some(), "--all-repos requires a project");
+                select_members(project.as_ref(), &[])?
+            } else {
+                let root = Project::resolve_repo(project.as_ref(), cli.repo.as_deref())?;
+                let alias = project
+                    .as_ref()
+                    .and_then(|p| {
+                        p.repos
+                            .iter()
+                            .find(|repo| Path::new(&repo.path) == root)
+                            .map(|repo| repo.alias.clone())
+                    })
+                    .unwrap_or_else(|| {
+                        root.file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .into_owned()
+                    });
+                vec![(alias, root)]
+            };
+            let store = RelateHistoryStore::open(config.storage.history_path()?)?;
+            let mut reports = Vec::new();
+            for (alias, root) in members {
+                let report =
+                    application::history::sync(&GitHubHistorySource, &store, &root, &alias, full)
+                        .with_context(|| format!("sync history for {alias}"))?;
+                reports.push(report);
+            }
+            print_json(&serde_json::to_value(reports)?)
+        }
+        Command::HistoryImport { batch } => {
+            let config = Config::load(config_path)?;
+            let store = RelateHistoryStore::open(config.storage.history_path()?)?;
+            let batches: Vec<HistoryBatch> = serde_json::from_reader(fs::File::open(&batch)?)
+                .with_context(|| {
+                    format!("read normalized history batches from {}", batch.display())
+                })?;
+            anyhow::ensure!(
+                !batches.is_empty(),
+                "history import contains no repository batches"
+            );
+            let mut reports = Vec::new();
+            for batch in &batches {
+                reports.push(store.apply(batch)?);
+            }
+            print_json(&serde_json::to_value(reports)?)
+        }
+        Command::HistoryQuery { query, limit } => {
+            let config = Config::load(config_path)?;
+            let query: HistoryQuery = serde_json::from_str(&query)?;
+            print_json(&history_query(&config, &query, limit)?)
         }
         Command::Migrate { reset } => {
             let config = Config::load(config_path)?;
