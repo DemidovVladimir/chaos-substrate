@@ -62,6 +62,24 @@ mod tests {
     }
 
     #[test]
+    fn a_miss_takes_its_alternatives_from_one_snapshot() {
+        let memory = Memory::sample();
+        let report = memory.kb().check("change the oil").unwrap();
+        assert!(!report.known);
+        assert_eq!(
+            report.facts.unwrap()[0].text,
+            "I change the oil every 10 000 km."
+        );
+        // A replacement may publish between any two reads. The result of an
+        // exact miss and its suggested alternatives must describe one snapshot.
+        assert_eq!(
+            memory.reads.get(),
+            1,
+            "check re-read the store for alternatives"
+        );
+    }
+
+    #[test]
     fn other_words_show_what_is_close() {
         let memory = Memory::sample();
         let report = memory.kb().check("My oil is changed every year").unwrap();

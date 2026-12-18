@@ -14,6 +14,7 @@ pub struct Memory {
     facts: RefCell<Vec<Fact>>,
     clock: Cell<i64>,
     pub writes: Cell<usize>,
+    pub reads: Cell<usize>,
     pub warning: RefCell<Option<String>>,
 }
 
@@ -59,6 +60,7 @@ impl Memory {
             })
             .unwrap();
         memory.writes.set(0);
+        memory.reads.set(0);
         memory
     }
 
@@ -75,6 +77,7 @@ impl Memory {
 
 impl Facts for Memory {
     fn all(&self) -> Result<Vec<Fact>> {
+        self.reads.set(self.reads.get() + 1);
         let mut facts = self.facts.borrow().clone();
         facts.sort_by(|a, b| (&a.topic, a.added).cmp(&(&b.topic, b.added)));
         Ok(facts)
