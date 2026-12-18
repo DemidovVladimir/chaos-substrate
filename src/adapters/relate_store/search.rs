@@ -527,6 +527,18 @@ mod tests {
                         true,
                         false,
                     ),
+                    // Three equal valid vectors inserted in reverse UUID
+                    // order force the native LIMIT window to widen.
+                    (
+                        8,
+                        100,
+                        101,
+                        8,
+                        "fn zebra_mango() { /* guard */ }",
+                        2,
+                        false,
+                        false,
+                    ),
                     (
                         4,
                         100,
@@ -895,6 +907,88 @@ mod tests {
                 .await
                 .unwrap(),
             [nodes[1].clone()]
+        );
+    }
+
+    #[tokio::test]
+    async fn index_writer_feeds_search_and_invalidates_replaced_inputs() {
+        use crate::domain::model::{IndexBundle, Repo};
+        use crate::ports::index_store::IndexStore;
+        let dir = tempfile::tempdir().unwrap();
+        let store = RelateStore::open(&dir.path().join("code.rl"), true).unwrap();
+        let repo = Repo {
+            id: id(100),
+            name: "fixture".into(),
+            root_path: "/scratch/index-search".into(),
+            commit_sha: None,
+            worktree_paths: None,
+            listing_rules: None,
+        };
+        store.upsert_repo(&repo).await.unwrap();
+        let source = file(101, 100, "src/a.rs");
+        let first = chunk(1, 100, 101, 1, "fn zebra_mango() {}");
+        let bundle = |chunk: Chunk| IndexBundle {
+            files: vec![source.clone()],
+            chunks: vec![chunk],
+            ..Default::default()
+        };
+        let m = model();
+        store
+            .replace_repo(repo.id, &bundle(first.clone()))
+            .await
+            .unwrap();
+        store
+            .save_embeddings(
+                &m,
+                &[(
+                    first.id,
+                    hash::sha256_hex(&first.text()),
+                    VECTORS[0].to_vec(),
+                )],
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            store
+                .semantic(repo.id, &m, &VECTORS[0], Some(&[source.id]), 1)
+                .await
+                .unwrap()[0]
+                .chunk,
+            first
+        );
+        let revised = chunk(1, 100, 101, 1, "fn replacement_receipt() {}");
+        store
+            .replace_repo(repo.id, &bundle(revised.clone()))
+            .await
+            .unwrap();
+        assert!(store
+            .semantic(repo.id, &m, &VECTORS[0], None, 10)
+            .await
+            .unwrap()
+            .is_empty());
+        assert!(store
+            .keyword(repo.id, "zebraMango", None, 10)
+            .await
+            .unwrap()
+            .is_empty());
+        store
+            .save_embeddings(
+                &m,
+                &[(
+                    revised.id,
+                    hash::sha256_hex(&revised.text()),
+                    VECTORS[1].to_vec(),
+                )],
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            store
+                .semantic(repo.id, &m, &VECTORS[1], None, 1)
+                .await
+                .unwrap()[0]
+                .chunk,
+            revised
         );
     }
 
