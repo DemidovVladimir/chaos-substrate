@@ -7,6 +7,7 @@ use std::sync::Mutex;
 
 pub mod codec;
 pub mod community;
+pub mod index;
 pub mod schema;
 pub mod search;
 pub mod snapshot;
