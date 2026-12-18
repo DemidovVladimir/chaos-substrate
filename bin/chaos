@@ -16,12 +16,17 @@ while [ -L "$SOURCE" ]; do
 done
 ROOT="$(cd -P "$(dirname "$SOURCE")/.." && pwd)"
 CONFIG="${CHAOS_CONFIG:-$ROOT/chaos-substrate.toml}"
-BIN="${CHAOS_BIN:-$ROOT/target/release/chaos}"
+DEFAULT_BIN="$ROOT/target/release/chaos"
+BIN="${CHAOS_BIN:-$DEFAULT_BIN}"
+# The Claude helper changes directory before registration. Keep paths relative
+# to the invoker's original directory.
+case "$CONFIG" in /*) ;; *) CONFIG="$PWD/$CONFIG" ;; esac
+case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 
 usage() {
   cat <<'USAGE'
-chaos — Chaos Substrate wrapper (builds the release binary, injects this
-repo's config, then runs the real `chaos` binary).
+chaos — Chaos Substrate wrapper (uses the existing release binary, injects
+this repo's config, then runs the real `chaos` binary).
 
 The six tools (CLI subcommand / MCP tool):
   chaos index        [--repo <alias|path>]                     chaos_index
@@ -37,12 +42,12 @@ The six tools (CLI subcommand / MCP tool):
 
 Plumbing (CLI only):
   chaos migrate [--reset]   apply migrations (--reset drops a legacy 0.x schema first)
-  chaos doctor              check config, Postgres, embedder and git
+  chaos doctor              check config, selected storage, embedder and git
   chaos mcp                 serve the six tools over stdio JSON-RPC
   chaos help                the agent guide (no config or database needed)
 
 Wrapper-only helpers (this script):
-  chaos bootstrap                  install-agent + build + embedder + Postgres + migrate + doctor
+  chaos bootstrap                  install-agent + ensure binary + embedder + storage + migrate + doctor
   chaos install-agent [bin-dir]    symlink this script onto PATH
   chaos ollama-setup               start Ollama and pull the configured embedding model
   chaos claude-code-add [local|project|user] [claude-project-dir]
@@ -53,38 +58,49 @@ config; unknown names get clap's own error.
 
 Environment:
   CHAOS_CONFIG         Path to chaos-substrate.toml. Defaults to this repo's config.
-  CHAOS_BIN            Path to the chaos binary. Defaults to target/release/chaos.
+  CHAOS_BIN            Path to an existing pinned binary. Defaults to target/release/chaos.
   CHAOS_AGENT_BIN_DIR  Directory for install-agent. Defaults to ~/.local/bin.
-  CHAOS_FORCE_BUILD    Set to 1 to rebuild the release binary even if it exists.
-  DATABASE_URL         Database URL passed to Claude Code MCP. Defaults to the docker compose URL.
-  CHAOS_NO_DOCKER      Set to 1 to skip `docker compose up -d`.
+  CHAOS_FORCE_BUILD    Set to 1 to rebuild the default release binary even if it exists.
+                       A custom CHAOS_BIN is used as supplied.
+  CHAOS_MCP_SOCKET     Absolute socket path for Claude Code shared MCP proxy registration.
+  DATABASE_URL         PostgreSQL URL passed to direct Claude Code MCP. Defaults to the docker compose URL.
+  CHAOS_NO_DOCKER      Set to 1 to skip `docker compose up -d` (always skipped for Relate).
 USAGE
 }
 
 ensure_binary() {
-  if [ -x "$BIN" ] && [ "${CHAOS_FORCE_BUILD:-0}" != "1" ]; then
-    changed="$(
-      find "$ROOT/src" "$ROOT/migrations" "$ROOT/Cargo.toml" "$ROOT/Cargo.lock" \
-        -newer "$BIN" -print -quit 2>/dev/null || true
-    )"
-    if [ "$changed" = "" ]; then
+  if [ "$BIN" != "$DEFAULT_BIN" ]; then
+    if [ -f "$BIN" ] && [ -x "$BIN" ]; then
       return
     fi
+    printf 'CHAOS_BIN must point to an existing executable: %s\n' "$BIN" >&2
+    return 1
+  fi
+  if [ "${CHAOS_FORCE_BUILD:-0}" != "1" ] && { [ -e "$BIN" ] || [ -L "$BIN" ]; }; then
+    if [ -f "$BIN" ] && [ -x "$BIN" ]; then
+      return
+    fi
+    printf 'Existing release binary is not executable: %s\n' "$BIN" >&2
+    return 1
   fi
   (cd "$ROOT" && cargo build --release >&2)
+  if [ ! -f "$BIN" ] || [ ! -x "$BIN" ]; then
+    printf 'Release build did not produce the expected executable: %s\n' "$BIN" >&2
+    return 1
+  fi
 }
 
 config_value() {
-  section="$1"
-  key="$2"
+  local section="$1"
+  local key="$2"
   awk -v section="$section" -v key="$key" '
-    $0 ~ "^[[:space:]]*\\[" section "\\][[:space:]]*$" { in_section = 1; next }
+    $0 ~ "^[[:space:]]*\\[[[:space:]]*" section "[[:space:]]*\\][[:space:]]*(#.*)?$" { in_section = 1; next }
     $0 ~ "^[[:space:]]*\\[" { in_section = 0 }
     in_section && $0 ~ "^[[:space:]]*" key "[[:space:]]*=" {
       sub(/#.*/, "", $0)
       sub(/^[^=]*=[[:space:]]*/, "", $0)
       gsub(/^[[:space:]]+|[[:space:]]+$/, "", $0)
-      gsub(/^"|"$/, "", $0)
+      gsub(/^["\047]|["\047]$/, "", $0)
       print
       exit
     }
@@ -100,11 +116,24 @@ embedding_provider() {
   config_value embedding provider
 }
 
+storage_backend() {
+  local backend
+  backend="$(config_value storage backend)"
+  printf '%s' "${backend:-postgres}"
+}
+
 ensure_services() {
   if [ "${CHAOS_NO_DOCKER:-0}" = "1" ]; then
     return
   fi
-  (cd "$ROOT" && docker compose up -d)
+  case "$(storage_backend)" in
+    relate) ;;
+    postgres) (cd "$ROOT" && docker compose up -d) ;;
+    *)
+      printf 'Unknown storage backend in %s\n' "$CONFIG" >&2
+      return 1
+      ;;
+  esac
 }
 
 wait_for_ollama() {
@@ -190,9 +219,30 @@ OLLAMA
   fi
 
   printf 'Ollama server is running on http://localhost:11434\n'
-  # Pull whatever model the config (or CHAOS_EMBED_MODEL) names; default embeddinggemma.
+  # Explicit setup can update the installed model. Routine doctor only
+  # downloads a missing model, preserving the installed revision.
+  local embed_model
   embed_model="${CHAOS_EMBED_MODEL:-$(config_value embedding model)}"
-  ollama pull "${embed_model:-embeddinggemma}"
+  embed_model="${embed_model:-embeddinggemma}"
+  if [ "${1:-always}" = always ]; then
+    ollama pull "$embed_model"
+  elif ! ollama show "$embed_model" >/dev/null 2>&1; then
+    # A failed show is not proof of absence. Require a successful list so a
+    # temporary server error cannot accidentally update an installed model.
+    local installed tagged_model
+    if ! installed="$(ollama list)"; then
+      printf 'Cannot check installed Ollama model names; retry doctor when Ollama is available.\n' >&2
+      return 1
+    fi
+    tagged_model="$embed_model"
+    if [[ "${embed_model##*/}" != *:* ]]; then
+      tagged_model="$embed_model:latest"
+    fi
+    if ! printf '%s\n' "$installed" | awk -v model="$embed_model" -v tagged="$tagged_model" \
+        '$1 == model || $1 == tagged { found = 1 } END { exit !found }'; then
+      ollama pull "$embed_model"
+    fi
+  fi
   cat <<'OLLAMA'
 Ollama embedding model is ready.
 
@@ -206,7 +256,7 @@ ensure_embedder_ready() {
   provider="$(embedding_provider)"
   case "$provider" in
     ollama)
-      ollama_setup
+      ollama_setup "${1:-if_missing}"
       ;;
     open_ai|openai)
       if [ "${OPENAI_API_KEY:-}" = "" ]; then
@@ -232,7 +282,7 @@ case "$cmd" in
   bootstrap)
     install_agent "${1:-${CHAOS_AGENT_BIN_DIR:-$HOME/.local/bin}}"
     ensure_binary
-    ensure_embedder_ready
+    ensure_embedder_ready always
     ensure_services
     chaos migrate
     chaos doctor
@@ -242,10 +292,16 @@ case "$cmd" in
     ;;
   doctor)
     ensure_binary
+    # As for global flags before the command, an explicit --config delegates
+    # directly to the selected release for a diagnostic-only check.
+    for arg in "$@"; do
+      case "$arg" in
+        --config|--config=*|-h|--help) exec "$BIN" doctor "$@" ;;
+      esac
+    done
     ensure_embedder_ready
     ensure_services
-    chaos migrate
-    chaos doctor
+    chaos doctor "$@"
     ;;
   ollama-setup)
     ollama_setup
@@ -276,10 +332,21 @@ CLAUDE
     ensure_binary
     (
       cd "$project_dir"
-      claude mcp add chaos-substrate \
-        --scope "$scope" \
-        --env "DATABASE_URL=${DATABASE_URL:-postgres://chaos:chaos@localhost:54329/chaos_substrate}" \
-        -- "$BIN" --config "$CONFIG" mcp
+      if [ -n "${CHAOS_MCP_SOCKET:-}" ]; then
+        if [[ "$CHAOS_MCP_SOCKET" != /* ]]; then
+          printf 'CHAOS_MCP_SOCKET must be an absolute socket path\n' >&2
+          exit 2
+        fi
+        claude mcp add chaos-substrate --scope "$scope" \
+          -- "$BIN" mcp-proxy --socket "$CHAOS_MCP_SOCKET"
+      elif [ "$(storage_backend)" = relate ]; then
+        claude mcp add chaos-substrate --scope "$scope" \
+          -- "$BIN" --config "$CONFIG" mcp
+      else
+        claude mcp add chaos-substrate --scope "$scope" \
+          --env "DATABASE_URL=${DATABASE_URL:-postgres://chaos:chaos@localhost:54329/chaos_substrate}" \
+          -- "$BIN" --config "$CONFIG" mcp
+      fi
     )
     ;;
   mcp)

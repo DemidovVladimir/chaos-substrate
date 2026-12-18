@@ -74,10 +74,25 @@ upgrade from 0.x.
 
 ## Doctor
 
-`chaos doctor` prints one `OK`/`FAIL` line per check and exits 2 if any fails:
-`config` (parsed provider/model/dims), `postgres` (server version), `pgvector` (extension
-installed), `schema` (migrated / not applied / legacy detected), `repos` (indexed repos with chunk
-counts), `embedder` (a real embedding of "chaos doctor" and its dimension count), `git`.
+`chaos doctor` prints one `OK`/`FAIL` line per check and exits 2 if any fails.
+Both storage backends check `config`, `schema`, `repos` when available,
+`embedder` (a real embedding of "chaos doctor" and its dimension count) and
+`git`. PostgreSQL also checks the server version and pgvector extension.
+Relate opens the configured embedded graph read-only.
+
+When using the installed `bin/chaos` wrapper, set `CHAOS_CONFIG` to select
+its configuration. The wrapper keeps the existing release binary, starts
+Docker for PostgreSQL unless `CHAOS_NO_DOCKER=1`, and ensures the configured
+local Ollama model is available. Relate skips Docker. Installed Ollama models
+retain their revision. A missing model is pulled after checking its
+availability. Doctor leaves database migration to explicit `chaos migrate`
+or `chaos bootstrap`. The explicit `--config` CLI form runs diagnostics
+directly through the release binary.
+
+Use `CHAOS_FORCE_BUILD=1 bin/chaos doctor` to activate an intentionally rebuilt
+default release. To check a separate validated release, set
+`CHAOS_BIN=/absolute/path/to/chaos`. An existing custom release stays pinned
+even with `CHAOS_FORCE_BUILD=1`; a missing custom executable is an error.
 
 ## Indexing operations
 
@@ -129,6 +144,14 @@ absolute paths; never `cargo run`.
   `{"mcpServers": {"chaos-substrate": {"command": "<abs>/target/release/chaos", "args": ["--config", "<cfg>", "mcp"]}}}`
 - OpenCode, `~/.config/opencode/config.json`:
   `{"mcp": {"chaos-substrate": {"type": "local", "command": ["<abs>/target/release/chaos", "--config", "<cfg>", "mcp"]}}}`
+
+The wrapper's `chaos claude-code-add local|project|user` registers the selected
+release directly. For Relate, set `CHAOS_CONFIG` to the Relate configuration;
+the registration omits PostgreSQL environment variables. Direct PostgreSQL
+registration retains the `DATABASE_URL` override or the Docker Compose
+default. For a running shared MCP service, set `CHAOS_MCP_SOCKET` to its
+absolute private Unix socket path when registering. The proxy connects to
+that service, which owns the configuration and backend.
 
 Verify with `chaos doctor`, then check the agent lists `chaos_index`, `chaos_reindex`,
 `chaos_add`, `chaos_feature`, `chaos_compose`, `chaos_correlations`.

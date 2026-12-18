@@ -87,9 +87,13 @@ cp "$FIXTURE_TOOLS/release-template" target/release/chaos
             &tools.join("ollama"),
             r#"#!/bin/sh
 { printf 'ollama'; printf ' <%s>' "$@"; printf '\n'; } >> "$FIXTURE_LOG"
-if [ "$1" = show ]; then
-  exit "${FIXTURE_MODEL_MISSING:-0}"
-fi
+case "$1" in
+  show) exit "${FIXTURE_MODEL_MISSING:-0}" ;;
+  list)
+    printf '%s\n' "${FIXTURE_MODEL_LIST:-}"
+    exit "${FIXTURE_LIST_STATUS:-0}"
+    ;;
+esac
 "#,
         );
         executable(&tools.join("curl"), "#!/bin/sh\nexit 0\n");
@@ -167,6 +171,15 @@ fn default_release_builds_only_when_missing_or_forced() {
 }
 
 #[test]
+fn existing_default_release_with_missing_execute_permission_is_preserved() {
+    let fixture = Fixture::new("");
+    fs::set_permissions(&fixture.default_bin, fs::Permissions::from_mode(0o600)).unwrap();
+    let (output, calls) = fixture.run(&["index"], &[]);
+    assert!(!output.status.success());
+    assert!(!calls.contains("cargo"), "{calls}");
+}
+
+#[test]
 fn custom_release_stays_pinned_even_with_force_and_missing_release_fails() {
     let fixture = Fixture::new("");
     let custom = fixture.dir.path().join("pinned release");
@@ -238,6 +251,45 @@ fn missing_model_and_explicit_setup_still_pull() {
 }
 
 #[test]
+fn routine_doctor_never_pulls_when_model_presence_is_uncertain() {
+    let fixture = Fixture::new("");
+    let calls = fixture.success(
+        &["doctor"],
+        &[
+            ("FIXTURE_MODEL_MISSING", "1"),
+            (
+                "FIXTURE_MODEL_LIST",
+                "NAME ID SIZE MODIFIED\nfixture-model:latest 123 1GB today",
+            ),
+            ("CHAOS_EMBED_MODEL", "fixture-model"),
+        ],
+    );
+    assert!(calls.contains("ollama <list>"), "{calls}");
+    assert!(!calls.contains("<pull>"), "{calls}");
+    let (output, calls) = fixture.run(
+        &["doctor"],
+        &[("FIXTURE_MODEL_MISSING", "1"), ("FIXTURE_LIST_STATUS", "1")],
+    );
+    assert!(!output.status.success());
+    assert!(!calls.contains("<pull>"), "{calls}");
+}
+
+#[test]
+fn explicit_doctor_config_is_forwarded_without_service_setup() {
+    let fixture = Fixture::new("");
+    let selected = fixture.dir.path().join("other.toml");
+    let selected = selected.to_str().unwrap();
+    let calls = fixture.success(&["doctor", "--config", selected], &[]);
+    assert!(
+        calls.contains(&format!("<doctor> <--config> <{selected}>")),
+        "{calls}"
+    );
+    assert!(!calls.contains("docker"), "{calls}");
+    assert!(!calls.contains("ollama"), "{calls}");
+    assert!(!calls.contains("<migrate>"), "{calls}");
+}
+
+#[test]
 fn bootstrap_remains_explicit_setup() {
     let fixture = Fixture::new("backend = \"relate\"\npath = \"code.rl\"");
     let calls = fixture.success(&["bootstrap"], &[]);
@@ -268,7 +320,10 @@ fn claude_registration_selects_direct_backend_or_explicit_shared_proxy() {
     let calls = relate.success(&["claude-code-add", "project"], &inherited);
     assert!(!calls.contains("DATABASE_URL"), "{calls}");
     assert!(
-        calls.contains(&format!("<--config> <{}> <mcp>", relate.config.display())),
+        calls.contains(&format!(
+            "<--config> <{}> <mcp>",
+            relate.config.canonicalize().unwrap().display()
+        )),
         "{calls}"
     );
     let calls = relate.success(

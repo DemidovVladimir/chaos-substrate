@@ -29,6 +29,19 @@ target/release/chaos feature --repo /absolute/path/to/repo "how are embeddings r
 
 `chaos help` prints the agent guide (tools + workflow) and needs no database or config.
 
+The optional `bin/chaos` wrapper uses the existing `target/release/chaos`
+binary across source updates. It builds automatically only when the default
+binary is missing. Set `CHAOS_FORCE_BUILD=1` when deliberately upgrading that
+release, or set `CHAOS_BIN=/absolute/path/to/chaos` to use an existing pinned
+release. A custom binary must already exist.
+
+`bin/chaos doctor` checks the configured backend. Relate requires no Docker
+service, and PostgreSQL's Docker startup can be disabled using
+`CHAOS_NO_DOCKER=1`. The wrapper checks the installed Ollama model and pulls it
+when absent. Use `bin/chaos ollama-setup` to explicitly pull or update the
+model, and `bin/chaos bootstrap` or `chaos migrate` for database initialization.
+Doctor does not apply migrations.
+
 Supported languages: Rust, TypeScript, JavaScript, Python, Solidity, contract ABIs, GraphQL
 (schemas, operations, and `gql` documents embedded in TS/JS/Python), plus Markdown and
 `.srt`/`.vtt` transcripts (cut into timestamped segments).
@@ -162,6 +175,11 @@ chaos --config /absolute/path/chaos-substrate.toml mcp-shared --socket "$HOME/.c
 
 Keep that command running. Register the same release binary with each agent,
 using arguments `["mcp-proxy", "--socket", "/absolute/path/.chaos-mcp/code.sock"]`.
+For Claude Code, the wrapper can register that proxy explicitly:
+`CHAOS_BIN=/absolute/path/to/chaos CHAOS_MCP_SOCKET=/absolute/path/.chaos-mcp/code.sock bin/chaos claude-code-add project`.
+The shared service determines the backend and project. For direct Relate
+registration, set `CHAOS_CONFIG` to the Relate configuration and omit
+`CHAOS_MCP_SOCKET`.
 The proxy exchanges the usual stdio MCP messages through the owner-only
 local socket and exits if its shared service stops. Every proxy inherits
 the service's configuration, environment, project and working directory.
