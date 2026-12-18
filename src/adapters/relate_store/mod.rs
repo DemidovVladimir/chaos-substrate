@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 pub mod codec;
+pub mod community;
 pub mod schema;
 pub use codec::*;
 pub use schema::VectorKind;
