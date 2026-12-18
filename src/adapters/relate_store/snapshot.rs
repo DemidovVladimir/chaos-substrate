@@ -4,6 +4,22 @@ use anyhow::{ensure, Context, Result};
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
 
+const MIB: u64 = 1024 * 1024;
+#[derive(Clone, Copy)]
+struct CompactionPolicy {
+    initial_bytes: u64,
+    min_growth_bytes: u64,
+}
+const DEFAULT_COMPACTION: CompactionPolicy = CompactionPolicy {
+    initial_bytes: 32 * MIB,
+    min_growth_bytes: 16 * MIB,
+};
+impl CompactionPolicy {
+    fn should_compact(self, _size: u64, _baseline: Option<u64>) -> bool {
+        false
+    }
+}
+
 /// An unpublished database copy. A separate advisory lock serializes writers,
 /// while readers open the last published file. Pending data is recovered by
 /// the next writer if the process is killed before Drop runs.
@@ -106,6 +122,15 @@ impl StagedCode {
     }
 
     pub fn publish(self) -> Result<()> {
+        self.publish_with_policy(DEFAULT_COMPACTION)
+    }
+
+    fn publish_with_policy(self, policy: CompactionPolicy) -> Result<()> {
+        let _ = (
+            policy.initial_bytes,
+            policy.min_growth_bytes,
+            policy.should_compact(0, None),
+        );
         let Self {
             store,
             pending,
@@ -165,6 +190,101 @@ mod tests {
             .unwrap()
             .as_int()
             .unwrap()
+    }
+
+    const FORCE_COMPACTION: CompactionPolicy = CompactionPolicy {
+        initial_bytes: 0,
+        min_growth_bytes: 0,
+    };
+
+    #[test]
+    fn compaction_growth_thresholds_are_based_on_baseline() {
+        assert!(!DEFAULT_COMPACTION.should_compact(32 * MIB - 1, None));
+        assert!(DEFAULT_COMPACTION.should_compact(32 * MIB, None));
+        assert!(!DEFAULT_COMPACTION.should_compact(35 * MIB, Some(20 * MIB)));
+        assert!(DEFAULT_COMPACTION.should_compact(36 * MIB, Some(20 * MIB)));
+        assert!(!DEFAULT_COMPACTION.should_compact(120 * MIB, Some(100 * MIB)));
+        assert!(DEFAULT_COMPACTION.should_compact(150 * MIB, Some(100 * MIB)));
+        assert!(!DEFAULT_COMPACTION.should_compact(10 * MIB, Some(20 * MIB)));
+    }
+
+    #[test]
+    fn compacted_publication_preserves_actual_graph_and_native_vectors() {
+        use super::super::{params, str_value, vector_value, VectorKind};
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("code.rl");
+        let stage = StagedCode::open(&path, false).unwrap();
+        let store = stage.store();
+        insert(store, "first");
+        store.ensure_vector_index(VectorKind::Chunk, 3).unwrap();
+        store.write(|c| {c.query_with_params("CREATE (c:CodeChunk {id:'chunk',header:'source α',body:'exact code'})-[:HAS_EMBEDDING]->(:CodeEmbedding:CodeEmbeddingD3 {key:'vector',repo_id:'first',model_key:'m',file_id:'f',embedding:vector($v,3,FLOAT32)})",params([("v",vector_value(&[0.125,-0.5,0.75])?)]))?;Ok(())}).unwrap();
+        // Repeated snapshots create obsolete bundle pages even though the
+        // logical graph stays small. The compacted copy must retain the final
+        // value and the exact vector/index.
+        for iteration in 0..12 {
+            store
+                .write(|c| {
+                    c.query_with_params(
+                        "MATCH (r:CodeRepo {id:'first'}) SET r.payload=$payload",
+                        params([(
+                            "payload",
+                            str_value(format!("{iteration}:{}", "αβγδεζηθ".repeat(1500))),
+                        )]),
+                    )?;
+                    Ok(())
+                })
+                .unwrap();
+            store.db.checkpoint_if_pending().unwrap();
+        }
+        let before = stage.pending.0.metadata().unwrap().len();
+        let expected = store
+            .read(|c| Ok(c.query("MATCH (r:CodeRepo) RETURN properties(r)")?.rows))
+            .unwrap();
+        stage.publish_with_policy(FORCE_COMPACTION).unwrap();
+        assert!(
+            path.metadata().unwrap().len() < before,
+            "native compact clone must replace bloated pending file"
+        );
+        let reader = read_snapshot(&path).unwrap();
+        assert_eq!(
+            reader
+                .read(|c| Ok(c.query("MATCH (r:CodeRepo) RETURN properties(r)")?.rows))
+                .unwrap(),
+            expected
+        );
+        reader.read(|c| {
+            let rows=c.query_with_params("MATCH (e:CodeEmbeddingD3) SEARCH e IN (VECTOR INDEX code_embedding_d3 FOR $query LIMIT 1) SCORE AS score RETURN e.key,e.embedding",params([("query",vector_value(&[0.125,-0.5,0.75])?)]))?.rows;
+            assert_eq!(rows.len(),1);assert_eq!(rows[0][0],str_value("vector"));assert_eq!(super::super::vector_f32(&rows[0][1])?,&[0.125,-0.5,0.75]);Ok(())
+        }).unwrap();
+        assert!(!adjacent(&path, ".chaos-compact").exists());
+    }
+
+    #[test]
+    fn compaction_failure_and_abandoned_staging_keep_old_snapshot() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("code.rl");
+        let stage = StagedCode::open(&path, false).unwrap();
+        insert(stage.store(), "first");
+        stage.publish().unwrap();
+        let before = fs::read(&path).unwrap();
+        let stage = StagedCode::open(&path, false).unwrap();
+        insert(stage.store(), "second");
+        // Destination is no longer available. Native clone fails before
+        // publication; the prior complete file remains readable.
+        let compact = adjacent(&path, ".chaos-compact");
+        fs::create_dir(&compact).unwrap();
+        fs::write(compact.join("code.rl"), b"unfinished clone").unwrap();
+        assert!(stage.publish_with_policy(FORCE_COMPACTION).is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_eq!(count(&read_snapshot(&path).unwrap()), 1);
+        let stage = StagedCode::open(&path, false).unwrap();
+        assert!(
+            !compact.exists(),
+            "next lock holder must recover abandoned compact staging"
+        );
+        insert(stage.store(), "third");
+        stage.publish().unwrap();
+        assert_eq!(count(&read_snapshot(&path).unwrap()), 2);
     }
 
     #[test]
