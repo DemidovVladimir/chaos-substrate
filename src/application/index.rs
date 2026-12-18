@@ -14,12 +14,14 @@
 use crate::application::delta::{self, DeltaSummary, Stored};
 use crate::application::{analyze, chunk};
 use crate::domain::community::{detect, to_communities};
-use crate::domain::model::{listing_rules, Community, IndexBundle, Language, Node, NodeKind, Repo};
+use crate::domain::model::{
+    listing_rules, Chunk, Community, IndexBundle, Language, Node, NodeKind, Repo,
+};
 use crate::domain::provenance::{source, Breadcrumb};
 use crate::domain::solidity::SolidityLayout;
 use crate::domain::{hash, summary};
 use crate::ports::community_store::CommunityStore;
-use crate::ports::embedder::Embedder;
+use crate::ports::embedder::{Embedder, InputTooLong};
 use crate::ports::extractor::{FileExtraction, FileInput, SourceExtractor};
 use crate::ports::index_store::{Graph, IndexStore};
 use crate::ports::vcs::{Change, Vcs};
@@ -356,13 +358,23 @@ pub(crate) async fn needs_embeddings(deps: Deps<'_>, repo_id: Uuid) -> Result<bo
             .is_empty())
 }
 
-/// Embed every chunk the store reports as missing for the embedder's model, in
-/// batches of ≤ [`EMBED_BATCH`]. Returns the number embedded.
+/// Counts for embedding and recovery of context-rejected inputs.
+#[derive(Default)]
+pub struct Embedded {
+    pub count: usize,
+    pub added_chunks: usize,
+}
+
+/// Embed every chunk the store reports as missing for the embedder's model.
+/// Batches that succeed follow the existing cache and persistence path. A
+/// provider context rejection isolates the offending input by halving the
+/// batch; smaller source chunks are published together only when all fit.
+
 pub async fn embed_missing(
     deps: Deps<'_>,
     repo_id: Uuid,
     provenance: &mut Vec<Breadcrumb>,
-) -> Result<usize> {
+) -> Result<Embedded> {
     let model = deps.embedder.model_ref().await?;
     let missing = deps
         .store
@@ -370,40 +382,86 @@ pub async fn embed_missing(
         .await?;
     let total = missing.len();
     tracing::info!(repo = %repo_id, missing = total, "embedding chunks");
-    let mut done = 0usize;
-    for batch in missing.chunks(EMBED_BATCH) {
+    let mut report = Embedded::default();
+    let mut pending: Vec<_> = missing.chunks(EMBED_BATCH).rev().collect();
+    while let Some(batch) = pending.pop() {
         let texts: Vec<String> = batch.iter().map(|c| c.text()).collect();
-        let vectors = deps
-            .embedder
-            .embed_batch(&texts)
-            .await
-            .context("embedding failed")?;
-        anyhow::ensure!(
-            vectors.len() == batch.len(),
-            "embedder returned {} vectors for {} texts",
-            vectors.len(),
-            batch.len()
+        match deps.embedder.embed_batch(&texts).await {
+            Ok(vectors) => {
+                anyhow::ensure!(
+                    vectors.len() == batch.len(),
+                    "embedder returned {} vectors for {} texts",
+                    vectors.len(),
+                    batch.len()
+                );
+                let rows: Vec<_> = batch
+                    .iter()
+                    .zip(texts.iter())
+                    .zip(vectors)
+                    .map(|((c, text), v)| (c.id, hash::sha256_hex(text), v))
+                    .collect();
+                deps.embedder.ensure_model(&model).await?;
+                deps.store.save_embeddings(&model, &rows).await?;
+                report.count += rows.len();
+            }
+            Err(err) if err.is::<InputTooLong>() && batch.len() > 1 => {
+                let (left, right) = batch.split_at(batch.len() / 2);
+                pending.push(right);
+                pending.push(left);
+            }
+            Err(err) if err.is::<InputTooLong>() => {
+                let replacements = fit_rejected_chunk(deps.embedder, &batch[0]).await?;
+                deps.embedder.ensure_model(&model).await?;
+                deps.store
+                    .replace_rejected_chunk(&batch[0], &model, &replacements)
+                    .await?;
+                report.count += replacements.len();
+                report.added_chunks += replacements.len() - 1;
+            }
+            Err(err) => return Err(err).context("embedding failed"),
+        }
+        tracing::info!(
+            done = report.count,
+            total = total + report.added_chunks,
+            "embedded batch"
         );
-        let rows: Vec<(Uuid, String, Vec<f32>)> = batch
-            .iter()
-            .zip(texts.iter())
-            .zip(vectors)
-            .map(|((c, text), v)| (c.id, crate::domain::hash::sha256_hex(text), v))
-            .collect();
-        deps.embedder.ensure_model(&model).await?;
-        deps.store.save_embeddings(&model, &rows).await?;
-        done += rows.len();
-        tracing::info!(done, total, "embedded batch");
     }
-    provenance.push(Breadcrumb::new(
-        source::EMBEDDING,
-        "embed_batch",
-        format!(
-            "{done} chunks embedded with {}/{} ({} dims)",
-            model.provider, model.model_id, model.dimensions
-        ),
-    ));
-    Ok(done)
+    provenance.push(Breadcrumb::new(source::EMBEDDING, "embed_batch", format!("{} chunks embedded with {}/{} ({} dims), {} additional source chunks after context rejection", report.count, model.provider, model.model_id, model.dimensions, report.added_chunks)));
+    Ok(report)
+}
+
+async fn fit_rejected_chunk(
+    embedder: &dyn Embedder,
+    original: &Chunk,
+) -> Result<Vec<(Chunk, Vec<f32>)>> {
+    let split = |chunk: &Chunk| {
+        crate::domain::chunking::split_rejected(chunk)
+        .with_context(|| format!("embedding context rejected source chunk {} ({:?}–{:?}); cannot split its source range further; if this is a joined file head from an older index, run reindex --force", chunk.id, chunk.line_start, chunk.line_end))
+    };
+    let [left, right] = split(original)?;
+    let mut pending = vec![right, left];
+    let mut fitted = Vec::new();
+    while let Some(chunk) = pending.pop() {
+        match embedder.embed_batch(&[chunk.text()]).await {
+            Ok(mut vectors) => {
+                anyhow::ensure!(
+                    vectors.len() == 1,
+                    "embedder returned {} vectors for one input",
+                    vectors.len()
+                );
+                fitted.push((chunk, vectors.remove(0)));
+            }
+            Err(err) if err.is::<InputTooLong>() => {
+                let [left, right] = split(&chunk)?;
+                pending.push(right);
+                pending.push(left);
+            }
+            Err(err) => {
+                return Err(err).context("embedding failed while splitting oversized source")
+            }
+        }
+    }
+    Ok(fitted)
 }
 
 /// Rebuild L1 (communities) + L2 (summaries) from the persisted graph. Every
@@ -723,7 +781,9 @@ pub async fn index(deps: Deps<'_>, root: &Path, opts: IndexOptions) -> Result<In
         ),
     ));
 
-    report.chunks_embedded = embed_missing(deps, ident.id, &mut provenance).await?;
+    let embedded = embed_missing(deps, ident.id, &mut provenance).await?;
+    report.chunks_embedded = embedded.count;
+    report.chunks += embedded.added_chunks;
     report.chunks_reused = report.chunks.saturating_sub(report.chunks_embedded);
 
     let hier = rebuild_hierarchy(deps, ident.id).await?;
@@ -844,6 +904,7 @@ pub(crate) mod fakes {
         pub graph: Mutex<Graph>,
         pub missing: Mutex<Vec<Chunk>>,
         pub saved_embeddings: Mutex<Vec<(Uuid, String)>>,
+        pub replacement_chunks: Mutex<Vec<Chunk>>,
         pub purged: Mutex<Vec<String>>,
         /// Paths of the files every `merge_files` bundle carried (re-read files).
         pub merged: Mutex<Vec<String>>,
@@ -945,6 +1006,25 @@ pub(crate) mod fakes {
                 .extend(rows.iter().map(|(id, h, _)| (*id, h.clone())));
             Ok(())
         }
+        async fn replace_rejected_chunk(
+            &self,
+            original: &Chunk,
+            _model: &ModelRef,
+            replacements: &[(Chunk, Vec<f32>)],
+        ) -> Result<()> {
+            self.log("replace_rejected_chunk");
+            self.missing.lock().unwrap().retain(|c| c.id != original.id);
+            self.replacement_chunks
+                .lock()
+                .unwrap()
+                .extend(replacements.iter().map(|(c, _)| c.clone()));
+            self.saved_embeddings.lock().unwrap().extend(
+                replacements
+                    .iter()
+                    .map(|(c, _)| (c.id, hash::sha256_hex(&c.text()))),
+            );
+            Ok(())
+        }
         async fn count_chunks(&self, _repo_id: Uuid) -> Result<i64> {
             Ok(0)
         }
@@ -1034,6 +1114,7 @@ pub(crate) mod fakes {
         pub calls: Mutex<Vec<usize>>,
         /// Every call fails, like an unreachable embedding server.
         pub fail: bool,
+        pub max_input_bytes: Option<usize>,
     }
 
     #[async_trait]
@@ -1056,6 +1137,14 @@ pub(crate) mod fakes {
         async fn embed_batch(&self, inputs: &[String]) -> Result<Vec<Vec<f32>>> {
             anyhow::ensure!(!self.fail, "embedding failed: scripted");
             self.calls.lock().unwrap().push(inputs.len());
+            if self
+                .max_input_bytes
+                .is_some_and(|limit| inputs.iter().any(|input| input.len() > limit))
+            {
+                return Err(
+                    crate::ports::embedder::InputTooLong("scripted context limit".into()).into(),
+                );
+            }
             Ok(inputs
                 .iter()
                 .map(|s| vec![1.0, s.len() as f32, 0.5])
@@ -1396,6 +1485,111 @@ mod tests {
             "{:?}",
             report.warnings
         );
+    }
+
+    #[tokio::test]
+    async fn oversized_embedding_is_split_into_complete_utf8_source_excerpts() {
+        let store = FakeStore::default();
+        let repo_id = Uuid::new_v4();
+        let short = chunk(repo_id, "small.rs");
+        let mut large = chunk(repo_id, "large.rs");
+        large.kind = crate::domain::model::ChunkKind::Unit;
+        large.header = "// file: large.rs (rust)  L10-12".into();
+        large.body = format!(
+            "{}\n{}\n// deadline is Tuesday",
+            "😃".repeat(60),
+            "β".repeat(50)
+        );
+        large.line_start = Some(10);
+        large.line_end = Some(12);
+        large.content_hash = crate::domain::chunking::content_hash(&large.header, &large.body);
+        *store.missing.lock().unwrap() = vec![short.clone(), large.clone()];
+        let emb = FakeEmbedder {
+            max_input_bytes: Some(125),
+            ..Default::default()
+        };
+        let comms = FakeCommunities::default();
+        let ext = FakeExtractor;
+        let vcs = FakeVcs::default();
+        let done = embed_missing(
+            deps(&store, &comms, &emb, &ext, &vcs),
+            repo_id,
+            &mut Vec::new(),
+        )
+        .await
+        .unwrap();
+        let parts = store.replacement_chunks.lock().unwrap();
+        assert!(parts.len() > 2);
+        assert_eq!(
+            parts.iter().map(|c| c.body.as_str()).collect::<String>(),
+            large.body
+        );
+        assert_eq!(parts.first().unwrap().line_start, Some(10));
+        assert_eq!(parts.last().unwrap().line_end, Some(12));
+        for part in parts.iter() {
+            assert!(part.text().len() <= 125);
+            assert_eq!(
+                part.content_hash,
+                crate::domain::chunking::content_hash(&part.header, &part.body)
+            );
+            assert_ne!(part.id, large.id);
+        }
+        let saved = store.saved_embeddings.lock().unwrap();
+        assert!(saved.iter().any(|(id, _)| *id == short.id));
+        assert!(!saved.iter().any(|(id, _)| *id == large.id));
+        assert_eq!(done.count, parts.len() + 1);
+        assert_eq!(done.added_chunks, parts.len() - 1);
+    }
+
+    #[tokio::test]
+    async fn unsplittable_context_rejection_never_stamps_or_saves_partial_vectors() {
+        let dir = tmp_repo();
+        let store = FakeStore::default();
+        let comms = FakeCommunities::default();
+        let ext = FakeExtractor;
+        let vcs = FakeVcs {
+            head: Some("abc".into()),
+            files: vec!["src/lib.rs".into()],
+            ..Default::default()
+        };
+        let repo_id = identify(dir.path()).unwrap().id;
+        let mut c = chunk(repo_id, "small.rs");
+        c.kind = crate::domain::model::ChunkKind::Unit;
+        c.line_start = Some(1);
+        c.line_end = Some(1);
+        c.body = "😃".into();
+        *store.missing.lock().unwrap() = vec![c];
+        let emb = FakeEmbedder {
+            max_input_bytes: Some(1),
+            ..Default::default()
+        };
+        let err = index(
+            deps(&store, &comms, &emb, &ext, &vcs),
+            dir.path(),
+            IndexOptions::default(),
+        )
+        .await
+        .unwrap_err();
+        assert!(err
+            .to_string()
+            .contains("cannot split its source range further"));
+        assert!(store.saved_embeddings.lock().unwrap().is_empty());
+        assert!(store.replacement_chunks.lock().unwrap().is_empty());
+        assert!(store.stamps.lock().unwrap().is_empty());
+        assert_eq!(
+            store.repo.lock().unwrap().as_ref().unwrap().worktree_paths,
+            None
+        );
+        let recovered = FakeEmbedder::default();
+        let report = index(
+            deps(&store, &comms, &recovered, &ext, &vcs),
+            dir.path(),
+            IndexOptions::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(report.chunks_embedded, 1);
+        assert_eq!(store.stamps.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]

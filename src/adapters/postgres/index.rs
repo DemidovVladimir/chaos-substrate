@@ -128,6 +128,41 @@ async fn insert_chunks(conn: &mut PgConnection, chunks: &[Chunk]) -> Result<()> 
     Ok(())
 }
 
+async fn insert_embeddings(
+    conn: &mut PgConnection,
+    model: &ModelRef,
+    rows: &[(Uuid, String, Vec<f32>)],
+) -> Result<()> {
+    if let Some((id, _, v)) = rows.iter().find(|(_, _, v)| v.len() != model.dimensions) {
+        bail!(
+            "embedding for chunk {id} has {} dimensions; model {} expects {}",
+            v.len(),
+            model.model_id,
+            model.dimensions
+        );
+    }
+    for batch in rows.chunks(BATCH) {
+        sqlx::query(
+                r#"
+                insert into embeddings (chunk_id, provider, model_id, dimensions, content_hash, embedding)
+                select r.chunk_id, $1, $2, $3, r.content_hash, r.embedding::vector
+                from unnest($4::uuid[], $5::text[], $6::text[]) as r(chunk_id, content_hash, embedding)
+                on conflict (chunk_id, provider, model_id, dimensions) do update set
+                    content_hash = excluded.content_hash, embedding = excluded.embedding
+                "#,
+            )
+            .bind(&model.provider)
+            .bind(&model.model_id)
+            .bind(model.dimensions as i32)
+            .bind(batch.iter().map(|(id, _, _)| *id).collect::<Vec<_>>())
+            .bind(batch.iter().map(|(_, h, _)| h.clone()).collect::<Vec<_>>())
+            .bind(batch.iter().map(|(_, _, v)| vector_literal(v)).collect::<Vec<_>>())
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
+}
+
 #[async_trait]
 impl IndexStore for Postgres {
     async fn upsert_repo(&self, repo: &Repo) -> Result<()> {
@@ -439,33 +474,42 @@ impl IndexStore for Postgres {
         model: &ModelRef,
         rows: &[(Uuid, String, Vec<f32>)],
     ) -> Result<()> {
-        if let Some((id, _, v)) = rows.iter().find(|(_, _, v)| v.len() != model.dimensions) {
-            bail!(
-                "embedding for chunk {id} has {} dimensions; model {} expects {}",
-                v.len(),
-                model.model_id,
-                model.dimensions
-            );
-        }
-        for batch in rows.chunks(BATCH) {
-            sqlx::query(
-                r#"
-                insert into embeddings (chunk_id, provider, model_id, dimensions, content_hash, embedding)
-                select r.chunk_id, $1, $2, $3, r.content_hash, r.embedding::vector
-                from unnest($4::uuid[], $5::text[], $6::text[]) as r(chunk_id, content_hash, embedding)
-                on conflict (chunk_id, provider, model_id, dimensions) do update set
-                    content_hash = excluded.content_hash, embedding = excluded.embedding
-                "#,
-            )
-            .bind(&model.provider)
-            .bind(&model.model_id)
-            .bind(model.dimensions as i32)
-            .bind(batch.iter().map(|(id, _, _)| *id).collect::<Vec<_>>())
-            .bind(batch.iter().map(|(_, h, _)| h.clone()).collect::<Vec<_>>())
-            .bind(batch.iter().map(|(_, _, v)| vector_literal(v)).collect::<Vec<_>>())
-            .execute(&self.pool)
-            .await?;
-        }
+        let mut conn = self.pool.acquire().await?;
+        insert_embeddings(&mut conn, model, rows).await
+    }
+
+    async fn replace_rejected_chunk(
+        &self,
+        original: &Chunk,
+        model: &ModelRef,
+        replacements: &[(Chunk, Vec<f32>)],
+    ) -> Result<()> {
+        let mut tx = self.pool.begin().await?;
+        let deleted =
+            sqlx::query("delete from chunks where id = $1 and repo_id = $2 and content_hash = $3")
+                .bind(original.id)
+                .bind(original.repo_id)
+                .bind(&original.content_hash)
+                .execute(&mut *tx)
+                .await?;
+        anyhow::ensure!(
+            deleted.rows_affected() == 1,
+            "context-rejected chunk changed during embedding"
+        );
+        let chunks: Vec<_> = replacements.iter().map(|(c, _)| c.clone()).collect();
+        let rows: Vec<_> = replacements
+            .iter()
+            .map(|(c, vector)| {
+                (
+                    c.id,
+                    crate::domain::hash::sha256_hex(&c.text()),
+                    vector.clone(),
+                )
+            })
+            .collect();
+        insert_chunks(&mut tx, &chunks).await?;
+        insert_embeddings(&mut tx, model, &rows).await?;
+        tx.commit().await?;
         Ok(())
     }
 

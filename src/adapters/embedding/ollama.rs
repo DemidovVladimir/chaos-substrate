@@ -42,6 +42,7 @@ impl OllamaEmbedder {
 struct Request<'a> {
     model: &'a str,
     input: &'a [String],
+    truncate: bool,
 }
 
 #[derive(Deserialize)]
@@ -120,7 +121,7 @@ impl Embedder for OllamaEmbedder {
         );
         Ok(ModelRef {
             provider: self.provider().into(),
-            model_id: format!("{tag}@{}#{INPUT_VERSION}", model.digest),
+            model_id: format!("{tag}@{}#chaos-strict-v1#{INPUT_VERSION}", model.digest),
             dimensions: self.dimensions,
         })
     }
@@ -140,6 +141,7 @@ impl Embedder for OllamaEmbedder {
             &Request {
                 model: &self.model,
                 input: inputs,
+                truncate: false,
             },
             "Ollama",
         )
@@ -183,9 +185,11 @@ mod tests {
             base_url: Some(format!("http://{address}")),
             revision: None,
         };
-        let embedder = OllamaEmbedder::new(&config).unwrap();
+        let embedder = std::sync::Arc::new(OllamaEmbedder::new(&config).unwrap());
+        assert_eq!(embedder.model_id(), "m");
         let first = embedder.model_ref().await.unwrap();
         let second = embedder.model_ref().await.unwrap();
+        assert!(first.model_id.ends_with("#chaos-strict-v1#context-v1"));
         assert_ne!(
             first, second,
             "a mutable tag must not reuse a different revision's vectors"
@@ -199,9 +203,13 @@ mod tests {
         let json = serde_json::to_value(Request {
             model: "m",
             input: &inputs,
+            truncate: false,
         })
         .unwrap();
-        assert_eq!(json, serde_json::json!({"model": "m", "input": ["a", "b"]}));
+        assert_eq!(
+            json,
+            serde_json::json!({"model": "m", "input": ["a", "b"], "truncate": false})
+        );
     }
 
     #[test]

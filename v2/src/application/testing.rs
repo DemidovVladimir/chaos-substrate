@@ -5,7 +5,7 @@ use crate::domain::fact::{Fact, Moment, Row};
 use crate::domain::graph::{self, Things};
 use crate::domain::text;
 use crate::domain::topic::Topic;
-use crate::ports::{Edit, Facts, Saved};
+use crate::ports::{Edit, Facts, Lookup, Saved};
 use anyhow::Result;
 use std::cell::{Cell, RefCell};
 
@@ -14,6 +14,7 @@ pub struct Memory {
     facts: RefCell<Vec<Fact>>,
     clock: Cell<i64>,
     pub writes: Cell<usize>,
+    pub reads: Cell<usize>,
     pub warning: RefCell<Option<String>>,
 }
 
@@ -59,6 +60,7 @@ impl Memory {
             })
             .unwrap();
         memory.writes.set(0);
+        memory.reads.set(0);
         memory
     }
 
@@ -75,23 +77,22 @@ impl Memory {
 
 impl Facts for Memory {
     fn all(&self) -> Result<Vec<Fact>> {
+        self.reads.set(self.reads.get() + 1);
         let mut facts = self.facts.borrow().clone();
         facts.sort_by(|a, b| (&a.topic, a.added).cmp(&(&b.topic, b.added)));
         Ok(facts)
     }
 
+    fn lookup(&self, print: &str, terms: &[String], limit: usize) -> Result<Lookup> {
+        let facts = self.all()?;
+        if let Some(fact) = facts.iter().find(|f| f.fingerprint() == print) {
+            return Ok(Lookup::Known(fact.clone()));
+        }
+        Ok(Lookup::Similar(search(facts, terms, limit)))
+    }
+
     fn search(&self, terms: &[String], limit: usize) -> Result<Vec<Row>> {
-        let hits = |f: &Fact| {
-            let past: Vec<&str> = f.replaced.iter().map(|p| p.text.as_str()).collect();
-            let all = format!("{} {} {} {}", f.text, f.topic, f.words, past.join(" "));
-            let own = text::terms(&all);
-            terms.iter().filter(|t| own.contains(t)).count()
-        };
-        let mut found = self.all()?;
-        found.retain(|f| hits(f) > 0);
-        found.sort_by_key(|f| std::cmp::Reverse(hits(f)));
-        found.truncate(limit);
-        Ok(found.into_iter().map(Row::from).collect())
+        Ok(search(self.all()?, terms, limit))
     }
 
     fn change(&self, decide: &dyn Fn(&[Fact]) -> Result<Edit>) -> Result<Saved> {
@@ -115,4 +116,17 @@ impl Facts for Memory {
             warning: self.warning.borrow().clone(),
         })
     }
+}
+
+fn search(mut facts: Vec<Fact>, terms: &[String], limit: usize) -> Vec<Row> {
+    let hits = |f: &Fact| {
+        let past: Vec<&str> = f.replaced.iter().map(|p| p.text.as_str()).collect();
+        let all = format!("{} {} {} {}", f.text, f.topic, f.words, past.join(" "));
+        let own = text::terms(&all);
+        terms.iter().filter(|t| own.contains(t)).count()
+    };
+    facts.retain(|f| hits(f) > 0);
+    facts.sort_by_key(|f| std::cmp::Reverse(hits(f)));
+    facts.truncate(limit);
+    facts.into_iter().map(Row::from).collect()
 }

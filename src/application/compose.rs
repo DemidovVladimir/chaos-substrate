@@ -508,6 +508,14 @@ mod tests {
         ) -> Result<()> {
             unimplemented!()
         }
+        async fn replace_rejected_chunk(
+            &self,
+            _: &crate::domain::model::Chunk,
+            _: &crate::domain::model::ModelRef,
+            _: &[(crate::domain::model::Chunk, Vec<f32>)],
+        ) -> Result<()> {
+            unreachable!()
+        }
         async fn count_chunks(&self, _: Uuid) -> Result<i64> {
             unimplemented!()
         }

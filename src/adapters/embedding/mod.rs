@@ -5,7 +5,7 @@ pub mod ollama;
 pub mod openai;
 
 use crate::adapters::config::{EmbeddingConfig, EmbeddingProvider};
-use crate::ports::embedder::Embedder;
+use crate::ports::embedder::{Embedder, InputTooLong};
 use anyhow::{Context, Result};
 use backon::{ExponentialBuilder, Retryable};
 use reqwest::{Client, StatusCode};
@@ -105,16 +105,34 @@ fn ensure_success(
     if status.is_success() {
         return Ok(body);
     }
-    let detail = serde_json::from_str::<serde_json::Value>(&body)
-        .ok()
+    let payload = serde_json::from_str::<serde_json::Value>(&body).ok();
+    let detail = payload
+        .as_ref()
         .and_then(|v| {
             v.pointer("/error/message")
                 .or_else(|| v.pointer("/error"))
                 .and_then(|m| m.as_str().map(str::to_string))
         })
         .unwrap_or_else(|| body.chars().take(500).collect());
+    let context_rejected = status == StatusCode::BAD_REQUEST
+        && match provider {
+            "Ollama" => detail == "the input length exceeds the context length",
+            "OpenAI" => {
+                payload
+                    .as_ref()
+                    .and_then(|v| v.pointer("/error/code"))
+                    .and_then(|v| v.as_str())
+                    == Some("context_length_exceeded")
+            }
+            _ => false,
+        };
+    let message = format!("{provider} embeddings API returned {status}: {detail}");
     Err(AttemptError {
-        error: anyhow::anyhow!("{provider} embeddings API returned {status}: {detail}"),
+        error: if context_rejected {
+            InputTooLong(message).into()
+        } else {
+            anyhow::anyhow!(message)
+        },
         transient: status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error(),
     })
 }
@@ -129,6 +147,36 @@ mod tests {
         assert!(validate_dimensions(&[1.0, 2.0], 3).is_err());
         assert!(validate_dimensions(&[0.1, f32::NAN, 0.3], 3).is_err());
         assert!(validate_dimensions(&[0.1, f32::INFINITY, 0.3], 3).is_err());
+    }
+
+    #[test]
+    fn context_rejections_are_typed_without_retrying_unrelated_errors() {
+        use crate::ports::embedder::InputTooLong;
+        let check = |provider, body: &str| {
+            ensure_success(StatusCode::BAD_REQUEST, body.into(), provider).unwrap_err()
+        };
+        let ollama = check(
+            "Ollama",
+            r#"{"error":"the input length exceeds the context length"}"#,
+        );
+        assert!(ollama.error.is::<InputTooLong>());
+        assert!(!ollama.transient);
+        let openai = check(
+            "OpenAI",
+            r#"{"error":{"message":"too long","code":"context_length_exceeded"}}"#,
+        );
+        assert!(openai.error.is::<InputTooLong>());
+        assert!(
+            !check("Ollama", r#"{"error":"invalid context configuration"}"#)
+                .error
+                .is::<InputTooLong>()
+        );
+        assert!(!check(
+            "OpenAI",
+            r#"{"error":{"message":"too long","code":"invalid_request_error"}}"#
+        )
+        .error
+        .is::<InputTooLong>());
     }
 
     #[test]
