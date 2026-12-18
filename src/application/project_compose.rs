@@ -305,7 +305,7 @@ pub async fn compose_project(
         });
         provenance.push(
             Breadcrumb::new(
-                source::POSTGRES,
+                source::CODE_INDEX,
                 "load",
                 format!(
                     "{}: {} files, {nodes} nodes, {edges} edges, {chunks} chunks, {} features",

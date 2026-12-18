@@ -18,7 +18,28 @@ pub struct Config {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StorageConfig {
+    #[serde(default)]
+    pub backend: StorageBackend,
+    #[serde(default)]
     pub database_url: String,
+    #[serde(default)]
+    pub path: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum StorageBackend {
+    #[default]
+    Postgres,
+    Relate,
+}
+
+impl StorageConfig {
+    pub fn relate_path(&self) -> Result<&Path> {
+        self.path
+            .as_deref()
+            .context("storage.path is required for the Relate backend")
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -79,13 +100,15 @@ impl Config {
                 .exists()
                 .then(|| PathBuf::from(DEFAULT_CONFIG_PATH))
         });
-        let mut config = match path {
+        let mut config = match path.as_ref() {
             Some(p) => toml::from_str::<Config>(
-                &fs::read_to_string(&p).with_context(|| format!("read {}", p.display()))?,
+                &fs::read_to_string(p).with_context(|| format!("read {}", p.display()))?,
             )
             .with_context(|| format!("parse {}", p.display()))?,
             None => Config {
                 storage: StorageConfig {
+                    backend: StorageBackend::Postgres,
+                    path: None,
                     database_url: env::var("DATABASE_URL")
                         .context("DATABASE_URL is required without chaos-substrate.toml")?,
                 },
@@ -99,8 +122,30 @@ impl Config {
                 indexing: IndexingConfig::default(),
             },
         };
-        if let Ok(v) = env::var("DATABASE_URL") {
-            config.storage.database_url = v;
+        match config.storage.backend {
+            StorageBackend::Postgres => {
+                if let Ok(v) = env::var("DATABASE_URL") {
+                    config.storage.database_url = v;
+                }
+                anyhow::ensure!(
+                    !config.storage.database_url.trim().is_empty(),
+                    "database_url is required for PostgreSQL"
+                );
+            }
+            StorageBackend::Relate => {
+                let graph = config.storage.relate_path()?;
+                anyhow::ensure!(
+                    !graph.as_os_str().is_empty(),
+                    "storage.path must name a database file"
+                );
+                if graph.is_relative() {
+                    let directory = path
+                        .as_deref()
+                        .and_then(Path::parent)
+                        .unwrap_or(Path::new("."));
+                    config.storage.path = Some(env::current_dir()?.join(directory).join(graph));
+                }
+            }
         }
         if let Ok(v) = env::var("CHAOS_EMBED_PROVIDER") {
             config.embedding.provider = match v.as_str() {

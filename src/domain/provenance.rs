@@ -33,7 +33,7 @@ impl Breadcrumb {
 
 pub mod source {
     pub const GIT: &str = "git";
-    pub const POSTGRES: &str = "postgres";
+    pub const CODE_INDEX: &str = "code-index";
     pub const FILE: &str = "file";
     pub const TREE_SITTER: &str = "tree-sitter";
     pub const EMBEDDING: &str = "embedding";

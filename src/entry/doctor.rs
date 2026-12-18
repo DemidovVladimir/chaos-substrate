@@ -2,7 +2,13 @@
 //! (real embedding of "chaos doctor", dimension check), git. Prints one OK/FAIL
 //! line per check; the caller exits non-zero when any check fails.
 
-use crate::adapters::{config::Config, embedding::build_embedder, postgres::Postgres};
+use crate::adapters::{
+    config::{Config, StorageBackend},
+    embedding::build_embedder,
+    postgres::Postgres,
+    relate_store::snapshot::read_snapshot,
+};
+use crate::ports::index_store::IndexStore;
 use anyhow::Result;
 use std::{path::Path, process::Command};
 
@@ -78,28 +84,38 @@ pub async fn checks(config_path: Option<&Path>) -> Vec<Check> {
         }
     };
 
-    match Postgres::connect(&config.storage.database_url).await {
-        Ok(store) => {
-            match store.ping().await {
-                Ok(info) => {
-                    let has_vector = !info.contains("NOT installed");
-                    out.push(Check::ok("postgres", info.clone()));
-                    out.push(if has_vector {
-                        Check::ok("pgvector", "extension installed")
-                    } else {
-                        Check::fail("pgvector", "extension missing — `create extension vector`")
-                    });
-                }
-                Err(e) => out.push(Check::fail("postgres", format!("{e:#}"))),
-            }
-            let schema = schema_check(&store).await;
-            let schema_ok = schema.ok;
-            out.push(schema);
-            if schema_ok {
+    match config.storage.backend {
+        StorageBackend::Relate => match config.storage.relate_path().and_then(read_snapshot) {
+            Ok(store) => {
+                out.push(Check::ok("relate", "embedded code graph opened read-only"));
+                out.push(Check::ok("schema", "code schema version supported"));
                 out.push(repos_check(&store).await);
             }
-        }
-        Err(e) => out.push(Check::fail("postgres", format!("{e:#}"))),
+            Err(e) => out.push(Check::fail("relate", format!("{e:#}"))),
+        },
+        StorageBackend::Postgres => match Postgres::connect(&config.storage.database_url).await {
+            Ok(store) => {
+                match store.ping().await {
+                    Ok(info) => {
+                        let has_vector = !info.contains("NOT installed");
+                        out.push(Check::ok("postgres", info.clone()));
+                        out.push(if has_vector {
+                            Check::ok("pgvector", "extension installed")
+                        } else {
+                            Check::fail("pgvector", "extension missing — `create extension vector`")
+                        });
+                    }
+                    Err(e) => out.push(Check::fail("postgres", format!("{e:#}"))),
+                }
+                let schema = schema_check(&store).await;
+                let schema_ok = schema.ok;
+                out.push(schema);
+                if schema_ok {
+                    out.push(repos_check(&store).await);
+                }
+            }
+            Err(e) => out.push(Check::fail("postgres", format!("{e:#}"))),
+        },
     }
 
     match build_embedder(&config.embedding) {
@@ -131,14 +147,16 @@ pub async fn checks(config_path: Option<&Path>) -> Vec<Check> {
 }
 
 /// Indexed repositories with their chunk counts (only on a current schema).
-async fn repos_check(store: &Postgres) -> Check {
-    use crate::ports::index_store::IndexStore;
+async fn repos_check(store: &dyn IndexStore) -> Check {
     match store.list_repos().await {
         Ok(repos) if repos.is_empty() => Check::ok("repos", "none indexed yet — run `chaos index`"),
         Ok(repos) => {
             let mut parts = Vec::new();
             for r in &repos {
-                let chunks = store.count_chunks(r.id).await.unwrap_or(0);
+                let chunks = match store.count_chunks(r.id).await {
+                    Ok(chunks) => chunks,
+                    Err(e) => return Check::fail("repos", format!("{e:#}")),
+                };
                 parts.push(format!("{} ({chunks} chunks)", r.root_path));
             }
             Check::ok("repos", parts.join("; "))
