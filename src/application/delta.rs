@@ -343,6 +343,10 @@ pub fn reconcile(
 }
 
 impl Pending {
+    pub(crate) fn head(&self) -> Option<&str> {
+        self.summary.head.as_deref()
+    }
+
     /// Nothing changed in git and nothing was uncommitted at the stamp.
     pub fn is_empty(&self) -> bool {
         self.committed.is_empty() && self.uncommitted.is_empty() && self.previous.is_empty()

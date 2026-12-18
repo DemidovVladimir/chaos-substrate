@@ -144,6 +144,20 @@ fn dry_run_without_graph_has_no_persistent_state() {
 
 #[tokio::test]
 async fn current_reindex_can_skip_while_another_writer_stages() {
+    current_delta_can_skip("reindex", false).await;
+}
+
+#[tokio::test]
+async fn excluded_dirt_add_can_skip_while_another_writer_stages() {
+    current_delta_can_skip("add", true).await;
+}
+
+#[tokio::test]
+async fn excluded_dirt_reindex_can_skip_while_another_writer_stages() {
+    current_delta_can_skip("reindex", true).await;
+}
+
+async fn current_delta_can_skip(command: &str, dirty: bool) {
     use chaos_substrate::{
         adapters::{config::IndexingConfig, relate_store::snapshot::StagedCode},
         application::index::{identify, IndexOptions},
@@ -163,6 +177,7 @@ path = "code.rl"
 provider = "open_ai"
 model = "text-embedding-3-small"
 dimensions = 1536
+base_url = "http://127.0.0.1:1"
 "#,
     )
     .unwrap();
@@ -211,32 +226,44 @@ dimensions = 1536
             root_path: identity.root_path,
             commit_sha: Some(head),
             worktree_paths: Some(vec![]),
-            listing_rules: Some(rules),
+            listing_rules: Some(rules.clone()),
         })
         .await
         .unwrap();
     stage.publish().unwrap();
     let before = fs::read(&path).unwrap();
     let writer = StagedCode::open(&path, false).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_chaos"))
-        .arg("--config")
-        .arg(config)
-        .arg("--repo")
-        .arg(repo)
-        .arg("reindex")
-        .env("OPENAI_API_KEY", "test-no-network-needed")
-        .env_remove("CHAOS_EMBED_PROVIDER")
-        .env_remove("CHAOS_EMBED_MODEL")
-        .env_remove("CHAOS_EMBED_DIMENSIONS")
-        .env_remove("CHAOS_EMBED_BASE_URL")
-        .env_remove("CHAOS_EMBED_REVISION")
-        .env_remove("CHAOS_CHUNK_POLICY")
-        .env_remove("CHAOS_SPLIT_COS")
-        .current_dir(tmp.path())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    #[cfg(unix)]
+    let inode = {
+        use std::os::unix::fs::MetadataExt;
+        path.metadata().unwrap().ino()
+    };
+    if dirty {
+        fs::create_dir_all(repo.join("target")).unwrap();
+        fs::write(repo.join("target/generated.md"), "excluded generated page").unwrap();
+    }
+    let spawn = || {
+        Command::new(env!("CARGO_BIN_EXE_chaos"))
+            .arg("--config")
+            .arg(&config)
+            .arg("--repo")
+            .arg(&repo)
+            .arg(command)
+            .env("OPENAI_API_KEY", "test-no-network-needed")
+            .env_remove("CHAOS_EMBED_PROVIDER")
+            .env_remove("CHAOS_EMBED_MODEL")
+            .env_remove("CHAOS_EMBED_DIMENSIONS")
+            .env_remove("CHAOS_EMBED_BASE_URL")
+            .env_remove("CHAOS_EMBED_REVISION")
+            .env_remove("CHAOS_CHUNK_POLICY")
+            .env_remove("CHAOS_SPLIT_COS")
+            .current_dir(tmp.path())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    let mut child = spawn();
     let start = Instant::now();
     while child.try_wait().unwrap().is_none() && start.elapsed() < Duration::from_secs(5) {
         std::thread::sleep(Duration::from_millis(10));
@@ -244,7 +271,7 @@ dimensions = 1536
     if child.try_wait().unwrap().is_none() {
         child.kill().unwrap();
         child.wait().unwrap();
-        panic!("a current read-only reindex waited for an unrelated writer");
+        panic!("a current read-only {command} waited for an unrelated writer");
     }
     let output = child.wait_with_output().unwrap();
     assert!(
@@ -253,7 +280,86 @@ dimensions = 1536
         String::from_utf8_lossy(&output.stderr)
     );
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(report["skipped"], true);
+    if !dirty {
+        assert_eq!(report["skipped"], true);
+    } else {
+        assert_eq!(report["delta"]["uncommitted"], 0);
+        assert_eq!(report["chunks_embedded"], 0);
+        if command == "add" {
+            assert_eq!(report["changed"], 0);
+            assert_eq!(report["read"], 0);
+            assert_eq!(report["purged"], 0);
+        } else {
+            assert_eq!(report["skipped"], false);
+            assert_eq!(report["files"], 0);
+        }
+    }
     assert!(fs::read(&path).unwrap() == before);
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!(path.metadata().unwrap().ino(), inode);
+    }
+    #[cfg(unix)]
+    if command == "add" && dirty {
+        // A new HEAD must wait for the writer lock even with no source changes.
+        // The preceding writer then finishes that exact stamp before this add
+        // acquires the lock. The pending graph must not replace its generation.
+        assert!(Command::new("git")
+            .args([
+                "-c",
+                "user.name=Chaos Test",
+                "-c",
+                "user.email=chaos@example.invalid",
+                "commit",
+                "--allow-empty",
+                "-qm",
+                "new stamp",
+            ])
+            .current_dir(&repo)
+            .status()
+            .unwrap()
+            .success());
+        let output = Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(&repo)
+            .output()
+            .unwrap();
+        let new_head = String::from_utf8(output.stdout).unwrap().trim().to_owned();
+        let mut child = spawn();
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "new commit bypassed the writer lock"
+        );
+        writer
+            .store()
+            .set_repo_stamp(identity.id, Some(&new_head), &[], &rules)
+            .await
+            .unwrap();
+        use std::os::unix::fs::MetadataExt;
+        let writer_inode = path
+            .with_file_name("code.rl.chaos-pending.rl")
+            .metadata()
+            .unwrap()
+            .ino();
+        writer.publish().unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["changed"], 0);
+        assert_eq!(report["delta"]["head"], new_head);
+        assert_eq!(
+            path.metadata().unwrap().ino(),
+            writer_inode,
+            "racing no-op replaced the completed stamp"
+        );
+        return;
+    }
     drop(writer);
 }

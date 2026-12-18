@@ -837,7 +837,9 @@ pub async fn index(deps: Deps<'_>, root: &Path, opts: IndexOptions) -> Result<In
 }
 
 /// Check whether a complete published index already matches the requested
-/// checkout, indexing rules and current model. This path performs no writes.
+/// checkout, indexing rules and current model. A dirty but unchanged delta
+/// also returns its ordinary report when no new stamp is necessary.
+/// This path performs no writes.
 pub async fn reindex_if_current(
     deps: Deps<'_>,
     root: &Path,
@@ -851,25 +853,34 @@ pub async fn reindex_if_current(
         return Ok(None);
     };
     let head = deps.vcs.head_sha(&ident.root).unwrap_or(None);
-    current_reindex(deps, &ident, &existing, opts, &head).await
+    if clean_stamp_matches(deps, &ident, &existing, opts, &head) {
+        return clean_reindex_report(deps, &ident, &existing, &head).await;
+    }
+    let vcs = SkipPathsVcs::new(deps.vcs, &opts.skip_paths);
+    crate::application::add::reindex_delta_if_current(vcs.deps(deps), &ident, &existing, opts).await
 }
 
-async fn current_reindex(
+fn clean_stamp_matches(
     deps: Deps<'_>,
     ident: &RepoIdentity,
     existing: &Repo,
     opts: &IndexOptions,
     head: &Option<String>,
-) -> Result<Option<IndexReport>> {
-    let clean = deps.vcs.is_clean(&ident.root).unwrap_or(false);
-    let rules = opts.listing_rules();
-    if head.is_some()
+) -> bool {
+    head.is_some()
         && head == &existing.commit_sha
-        && clean
         && existing.worktree_paths.as_ref().is_some_and(Vec::is_empty)
-        && existing.listing_rules.as_deref() == Some(rules.as_str())
-        && !needs_embeddings(deps, existing.id).await?
-    {
+        && existing.listing_rules.as_deref() == Some(opts.listing_rules().as_str())
+        && deps.vcs.is_clean(&ident.root).unwrap_or(false)
+}
+
+async fn clean_reindex_report(
+    deps: Deps<'_>,
+    ident: &RepoIdentity,
+    existing: &Repo,
+    head: &Option<String>,
+) -> Result<Option<IndexReport>> {
+    if !needs_embeddings(deps, existing.id).await? {
         tracing::info!(repo = %ident.root_path, "reindex skipped: HEAD is the stamp and nothing is uncommitted");
         return Ok(Some(IndexReport {
             repo: ident.root_path.clone(),
@@ -906,8 +917,10 @@ pub async fn reindex(deps: Deps<'_>, root: &Path, opts: IndexOptions) -> Result<
         return index(deps, root, opts).await;
     };
     let head = deps.vcs.head_sha(&ident.root).unwrap_or(None);
-    if let Some(report) = current_reindex(deps, &ident, &existing, &opts, &head).await? {
-        return Ok(report);
+    if clean_stamp_matches(deps, &ident, &existing, &opts, &head) {
+        if let Some(report) = clean_reindex_report(deps, &ident, &existing, &head).await? {
+            return Ok(report);
+        }
     }
     let skip_paths = opts.skip_paths.clone();
     let vcs = SkipPathsVcs::new(deps.vcs, &skip_paths);
