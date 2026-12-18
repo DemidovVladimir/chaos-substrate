@@ -17,7 +17,7 @@ from the index — with code excerpts — instead of re-reading source.
 - Layering (tested in `src/lib.rs`): `domain` -> nothing; `ports` -> domain;
   `application` -> domain + ports; `adapters` implement ports; `entry` wires everything.
 
-## Six tools (CLI `chaos <name>` / MCP `chaos_<name>`; schemas in `src/application/tools.rs`)
+## Code and history tools (CLI `chaos <name>` / MCP `chaos_<name>`; schemas in `src/application/tools.rs`)
 
 | Tool | What it does |
 |---|---|
@@ -27,8 +27,9 @@ from the index — with code excerpts — instead of re-reading source.
 | `feature "<q>" [--budget N] [--no-persist] [--json] [--entry <field>]` | Answer one question from the index: feature summaries, excerpts with line ranges, 1-hop graph, env vars/routes/MCP tools. A GraphQL field in the question (`Mutation.createLab`) or `--entry` leads the answer with its SDL, registration, resolver, calls and callers. Writes `docs/features_memory/<slug>.html`. |
 | `compose [--out <dir>] [--limit N] [--repos a b \| --all-repos]` | Feature website (`docs/features_memory/site/`): index with the repo's entry points (GraphQL fields + resolvers, contract functions + getters with selectors and callers, MCP tools, HTTP routes, React hooks, document plan, transcript timestamps) + one page per feature, hash-gated; across repos also one project hub. |
 | `correlations [--repos ...] [--min-confidence 0.5]` | Features sharing files/symbols; cross-repo `package_dep` / `http_route` / `graphql_field` / `contract_abi` links across a `chaos.toml` project. |
+| `history <JSON query>` | Look up source-backed PRs, issues, commits, file changes, references and titles from the separate history graph. Use exact repo/path from feature evidence. |
 
-CLI-only: `migrate [--reset]`, `doctor`, `mcp`, `help`. Global flags: `--config`, `--project`, `--repo`, `-v`.
+CLI-only: `history-sync`, `history-import`, `migrate [--reset]`, `doctor`, `mcp`, `help`. Global flags: `--config`, `--project`, `--repo`, `-v`.
 
 Terms: *chunk* = one AST unit plus context header, embedded; *community* = feature-sized node group
 from deterministic Louvain; *content hash* = SHA-256 of a piece's own input (chunk, file, summary
@@ -36,7 +37,7 @@ text, page), so an unchanged piece is recognised and reused.
 
 ## Config and workflow
 
-`chaos-substrate.toml` (`[storage] backend = "relate", path` or `database_url` for PostgreSQL; `[embedding] provider = "ollama"|"open_ai"`, `model`,
+`chaos-substrate.toml` (`[storage] backend = "relate", path` or `database_url` for PostgreSQL; optional `history_path`; `[embedding] provider = "ollama"|"open_ai"`, `model`,
 `dimensions`, `base_url`; optional `[indexing] skip_dirs`, Foundry `libs` skipped by path anyway) or env
 `DATABASE_URL`, `CHAOS_EMBED_PROVIDER|MODEL|DIMENSIONS|BASE_URL`.
 A project is a `chaos.toml` next to the repos: `name` + `[[repos]]` with `alias` and `path`.

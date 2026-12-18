@@ -1,4 +1,4 @@
-//! MCP server: stdio, newline-delimited JSON-RPC 2.0. Exposes the six tools
+//! MCP server: stdio, newline-delimited JSON-RPC 2.0. Exposes the code and history tools
 //! from `application::tools` over `tools/list` / `tools/call`.
 
 use super::cli::{agent_guide, Services};
@@ -161,7 +161,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tools_list_returns_exactly_six_chaos_names() {
+    async fn tools_list_matches_chaos_roster() {
         let resp = handle(
             &Echo,
             &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
@@ -169,7 +169,7 @@ mod tests {
         .await
         .unwrap();
         let list = resp["result"]["tools"].as_array().unwrap();
-        assert_eq!(list.len(), 6);
+        assert_eq!(list.len(), TOOL_NAMES.len());
         let names: Vec<&str> = list.iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert!(names.iter().all(|n| n.starts_with("chaos_")), "{names:?}");
         assert_eq!(

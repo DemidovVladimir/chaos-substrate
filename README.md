@@ -3,7 +3,7 @@
 Knowledge-graph memory for multi-repository projects. Index a repo once, then let an agent ask
 feature questions and get back code excerpts from the index instead of re-reading source files.
 
-Six tools. Rust only. Relate or PostgreSQL + pgvector storage. Real embeddings only (Ollama or OpenAI).
+Six code tools and historical provenance lookup. Rust only. Relate or PostgreSQL + pgvector storage. Real embeddings only (Ollama or OpenAI).
 
 ## Why
 
@@ -66,7 +66,7 @@ A successful index, add or reindex publishes a completed graph generation atomic
 
 Existing PostgreSQL configuration files remain supported for migration comparison and rollback. PostgreSQL vectors from versions that allowed silent truncation must be regenerated with the strict current embedder. Compare source-evidence retrieval, graph contents and memory usage on the same Git commits before switching agents to a new graph.
 
-## The six tools
+## The six code tools
 
 Every tool is a CLI subcommand (`chaos <name>`) and an MCP tool (`chaos_<name>`) with the same
 arguments. `--repo` takes an alias from `chaos.toml` or a path; it defaults to the current
@@ -194,3 +194,16 @@ cargo clippy --all-targets --all-features -- -D warnings
 
 See ARCHITECTURE.md for the layering and the pipeline, RUNBOOK.md for operations and
 troubleshooting. Licensed under Apache-2.0.
+
+
+### Historical provenance
+
+The compact history store can accompany either code backend. Set `storage.history_path = "data/history.rl"` in the runtime configuration. The Relate code backend defaults to an adjacent `<code-file>.history.rl` file. Git and the authenticated GitHub CLI collect commit ancestry, PR and issue metadata, source titles and observed links. Full descriptions and comments are processed transiently for explicit references. History requires no embeddings.
+
+```sh
+chaos --config project-runtime.toml --project chaos.toml history-sync --all-repos
+chaos --config project-runtime.toml history-query '{"kind":"file","repository":"owner/repo","path":"src/api.ts"}'
+chaos --config project-runtime.toml history-query '{"kind":"reference","workspace":"workspace","identifier":"EX-42","explicit_only":true}'
+```
+
+Use `history-sync --full` to reconcile the full visible source set. The default refresh is incremental. `history-import <batch.json>` accepts an array of normalized source-backed batches with generation checks; each repository batch publishes independently, so an interrupted multi-repo import can be retried. Use `chaos_history` in MCP with the same typed `query` object and an optional result limit of 20. [History provenance model](docs/history-provenance.md).

@@ -5,6 +5,7 @@
 backend = "postgres"
 # To use embedded Relate, set backend = "relate" and path = "data/code.rl".
 # A relative path is resolved beside this configuration file.
+# history_path = "data/history.rl" # independent history store for either backend
 database_url = "postgres://chaos:chaos@localhost:54329/chaos_substrate"
 
 [embedding]

@@ -1,4 +1,4 @@
-//! The SIX user-facing tools — single source of truth for CLI help, the MCP
+//! The user-facing tools — single source of truth for CLI help, the MCP
 //! `tools/list` roster and the roster test.
 
 use serde_json::{json, Value};
@@ -11,13 +11,14 @@ pub struct ToolSpec {
     pub input_schema: Value,
 }
 
-pub const TOOL_NAMES: [&str; 6] = [
+pub const TOOL_NAMES: [&str; 7] = [
     "index",
     "reindex",
     "add",
     "feature",
     "compose",
     "correlations",
+    "history",
 ];
 
 pub fn mcp_name(name: &str) -> String {
@@ -80,6 +81,24 @@ pub fn tools() -> Vec<ToolSpec> {
                 "min_confidence": {"type": "number", "default": 0.5}
             }, "required": []}),
         },
+        ToolSpec {
+            name: "history",
+            description: "Find compact source-backed history: exact file-to-merged-PR changes, PRs, issues, commits, explicit issue links, and title search. A title mention is unverified; a Linear URL is evidence of reference, and external_issue requires authoritative imported issue metadata. The PR opener and merger are distinct from the original issue reporter. File changes establish first-parent file deltas, not symbol or line authorship. Run history-sync for a repository before querying.",
+            input_schema: json!({"type":"object","properties":{
+                "query":{"type":"object","properties":{
+                    "kind":{"type":"string","enum":["file","pull_request","issue","commit","reference","title","external_issue"]},
+                    "repository":{"type":"string","description":"Canonical lowercase GitHub owner/repository; required for file, pull_request, issue and commit; optional for title."},
+                    "path":{"type":"string","description":"Repo-relative source path (file)."},
+                    "number":{"type":"integer","minimum":1,"description":"PR or GitHub issue number."},
+                    "sha":{"type":"string","description":"Full Git commit SHA."},
+                    "identifier":{"type":"string","description":"Issue identifier for reference or external_issue."},
+                    "workspace":{"type":"string","description":"Linear workspace (required for external_issue; optional for reference)."},
+                    "explicit_only":{"type":"boolean","description":"Required for reference; true limits results to explicit links."},
+                    "query":{"type":"string","description":"Source title search terms (title)."}
+                },"required":["kind"]},
+                "limit":{"type":"integer","minimum":1,"maximum":20,"default":20}
+            },"required":["query"]}),
+        },
     ]
 }
 
@@ -107,6 +126,6 @@ mod tests {
             .unwrap()
             .contains("Mutation.createLab"));
         assert_eq!(feature.input_schema["required"], json!(["question"]));
-        assert_eq!(TOOL_NAMES.len(), 6);
+        assert_eq!(TOOL_NAMES.len(), 7);
     }
 }
