@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const MAX_RESULTS: usize = 20;
+const SCHEMA_VERSION: i64 = 1;
 
 #[derive(Debug, Clone)]
 pub struct RelateHistoryStore {
@@ -33,27 +34,58 @@ impl RelateHistoryStore {
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
         fs::create_dir_all(parent)?;
-        Ok(Self {
+        let store = Self {
             path: parent
                 .canonicalize()?
                 .join(path.file_name().context("missing history database file")?),
-        })
+        };
+        store.read(|_| Ok(()))?;
+        Ok(store)
     }
 
     fn read<T>(&self, query: impl Fn(&mut Connection) -> Result<T>) -> Result<Option<T>> {
         loop {
-            let before = match fs::metadata(&self.path) {
-                Ok(meta) => meta.modified()?,
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-                Err(err) => return Err(err.into()),
+            let Some(before) = file_identity(&self.path)? else {
+                return Ok(None);
             };
             let answer = Database::open_read_only(path_text(&self.path)?)
                 .map_err(anyhow::Error::from)
-                .and_then(|db| query(&mut db.connect()?));
-            if answer.is_ok() || fs::metadata(&self.path)?.modified()? == before {
+                .and_then(|db| {
+                    let mut c = db.connect()?;
+                    verify_schema(&mut c)?;
+                    query(&mut c)
+                });
+            if answer.is_ok() || file_identity(&self.path)?.as_ref() == Some(&before) {
                 return answer.map(Some);
             }
         }
+    }
+}
+
+// Atomic replacement may keep the same timestamp on a coarse filesystem.
+// Include inode identity when available and refuse publication if another
+// kind of store appeared while the history writer was staging.
+#[derive(Debug, PartialEq, Eq)]
+struct FileIdentity {
+    modified: std::time::SystemTime,
+    len: u64,
+    #[cfg(unix)]
+    inode: (u64, u64),
+}
+fn file_identity(path: &Path) -> Result<Option<FileIdentity>> {
+    match fs::metadata(path) {
+        Ok(meta) => {
+            #[cfg(unix)]
+            use std::os::unix::fs::MetadataExt;
+            Ok(Some(FileIdentity {
+                modified: meta.modified()?,
+                len: meta.len(),
+                #[cfg(unix)]
+                inode: (meta.dev(), meta.ino()),
+            }))
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -138,7 +170,11 @@ fn encoded<T: serde::Serialize>(v: &T) -> Result<String> {
     Ok(serde_json::to_string(v)?)
 }
 
-fn label_schema(c: &mut Connection) -> Result<()> {
+fn initialize_schema(c: &mut Connection) -> Result<()> {
+    c.query("CREATE CONSTRAINT history_schema_key IF NOT EXISTS FOR (n:HistorySchema) REQUIRE n.key IS UNIQUE")?;
+    c.query(&format!(
+        "CREATE (:HistorySchema {{key:'chaos-history',version:{SCHEMA_VERSION}}})"
+    ))?;
     c.query(
         "CREATE CONSTRAINT history_key IF NOT EXISTS FOR (n:HistoryEntity) REQUIRE n.key IS UNIQUE",
     )?;
@@ -147,6 +183,14 @@ fn label_schema(c: &mut Connection) -> Result<()> {
         "CREATE INDEX history_ref_identifier IF NOT EXISTS FOR (n:HistoryRef) ON (n.identifier)",
     )?;
     c.query("CREATE FULLTEXT INDEX history_titles IF NOT EXISTS FOR (n:HistoryChange) ON EACH [n.title] OPTIONS {indexConfig: {`fulltext.analyzer`: 'english'}}")?;
+    Ok(())
+}
+
+fn verify_schema(c: &mut Connection) -> Result<()> {
+    let rows = c
+        .query("MATCH (n:HistorySchema) RETURN n.key,n.version")?
+        .rows;
+    ensure!(matches!(rows.as_slice(),[row] if row.as_slice()==[string("chaos-history"),Value::Int(SCHEMA_VERSION)]),"not a supported Chaos history graph; choose a new history file or explicitly import compact history records");
     Ok(())
 }
 
@@ -713,6 +757,7 @@ impl HistoryStore for RelateHistoryStore {
             .write(true)
             .open(lock_path)?;
         lock.lock()?;
+        let before = file_identity(&self.path)?;
         let repo = &batch.repository.key;
         let digest = sha256_hex(&encoded(batch)?);
         let existing = self.read(|c| {
@@ -823,7 +868,7 @@ impl HistoryStore for RelateHistoryStore {
             builder.mode(0o700);
         }
         builder.create(&work)?;
-        if self.path.exists() {
+        if before.is_some() {
             fs::copy(&self.path, &stage)?;
         }
         let result = (|| -> Result<()> {
@@ -840,7 +885,11 @@ impl HistoryStore for RelateHistoryStore {
                 fs::set_permissions(&stage, fs::Permissions::from_mode(0o600))?;
             }
             let mut c = db.connect()?;
-            label_schema(&mut c)?;
+            if before.is_some() {
+                verify_schema(&mut c)?;
+            } else {
+                initialize_schema(&mut c)?;
+            }
             apply_batch(
                 &mut c,
                 &effective,
@@ -865,6 +914,10 @@ impl HistoryStore for RelateHistoryStore {
                 fs::set_permissions(&compact, fs::Permissions::from_mode(0o600))?;
             }
             File::open(&compact)?.sync_all()?;
+            ensure!(
+                file_identity(&self.path)? == before,
+                "history file changed during staging; recollect before publication"
+            );
             fs::rename(&compact, &self.path)?;
             File::open(self.path.parent().context("history parent missing")?)?.sync_all()?;
             Ok(())

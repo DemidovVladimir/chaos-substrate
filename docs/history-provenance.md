@@ -81,6 +81,10 @@ indexes cover stable identity and titles. The source checkpoint includes
 observed merge SHAs, provider watermarks, the current ancestry digest and a
 repository generation.
 
+An explicit history schema version distinguishes history files from code and
+fact stores. Every snapshot open verifies its marker and rejects foreign
+or unsupported files without adding nodes or rewriting the file.
+
 A writer takes an OS file lock, checks the generation, and compares
 overlapping provider records against stored compact metadata. Unchanged
 items and a true no-op refresh skip publication. A repeated identical batch
