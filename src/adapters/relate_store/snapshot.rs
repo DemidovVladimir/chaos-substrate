@@ -224,6 +224,13 @@ impl StagedCode {
     }
 
     fn publish_with_policy(self, policy: CompactionPolicy) -> Result<()> {
+        // A writer may discover after acquiring the lock that another writer
+        // already completed the delta. Do not evict readers of that generation
+        // or compact/copy a graph that had no successful writes.
+        if !self.store.has_committed_changes() {
+            tracing::debug!(path = %self.target.display(), "skipped publishing untouched code snapshot");
+            return Ok(());
+        }
         let Self {
             store,
             pending,

@@ -84,6 +84,73 @@ struct Applied {
     summary: DeltaSummary,
 }
 
+/// Use only the published graph and the same Git delta as the actual add.
+/// A missing or incomplete stamp, changed rules, changed file, changed stamp
+/// or missing model input selects the ordinary write path under its lock.
+pub async fn add_if_current(
+    deps: Deps<'_>,
+    root: &Path,
+    since: Option<&str>,
+    opts: &IndexOptions,
+) -> Result<Option<AddReport>> {
+    let vcs = SkipPathsVcs::new(deps.vcs, &opts.skip_paths);
+    let deps = vcs.deps(deps);
+    let ident = identify(root)?;
+    let Some(repo) = deps.store.find_repo(&ident.root_path).await? else {
+        return Ok(None);
+    };
+    let mut log = Log::default();
+    let Some(applied) = unchanged_delta(deps, &ident, &repo, since, opts, &mut log).await? else {
+        return Ok(None);
+    };
+    Ok(Some(add_report(&ident, 0, applied, log)))
+}
+
+/// The dirty-worktree reindex precheck reports the same delta as reindex_delta.
+pub(crate) async fn reindex_delta_if_current(
+    deps: Deps<'_>,
+    ident: &RepoIdentity,
+    repo: &Repo,
+    opts: &IndexOptions,
+) -> Result<Option<IndexReport>> {
+    let mut log = Log::default();
+    let Some(applied) = unchanged_delta(deps, ident, repo, None, opts, &mut log).await? else {
+        return Ok(None);
+    };
+    Ok(Some(delta_index_report(ident, applied, log)))
+}
+
+async fn unchanged_delta(
+    deps: Deps<'_>,
+    ident: &RepoIdentity,
+    repo: &Repo,
+    since: Option<&str>,
+    opts: &IndexOptions,
+    log: &mut Log,
+) -> Result<Option<Applied>> {
+    let rules = opts.listing_rules();
+    let Collected::Ready(pending) = delta::collect(deps.vcs, &ident.root, repo, since, &rules)?
+    else {
+        return Ok(None);
+    };
+    // A new commit must be stamped even when it changed only excluded paths.
+    // Avoid hashing files for this case until the locked write path rechecks it.
+    if pending.head() != repo.commit_sha.as_deref() {
+        return Ok(None);
+    }
+    let delta = resolve(deps, ident, repo, pending, opts, log).await?;
+    if !delta.is_empty()
+        || !stamp_matches(repo, &delta, &rules)
+        || needs_embeddings(deps, repo.id).await?
+    {
+        return Ok(None);
+    }
+    Ok(Some(Applied {
+        summary: delta.summary,
+        ..Default::default()
+    }))
+}
+
 pub async fn add(
     deps: Deps<'_>,
     root: &Path,
@@ -128,7 +195,11 @@ pub async fn add(
         fallback = applied.summary.fallback.is_some(),
         "add done"
     );
-    Ok(AddReport {
+    Ok(add_report(&ident, changed, applied, log))
+}
+
+fn add_report(ident: &RepoIdentity, changed: usize, applied: Applied, log: Log) -> AddReport {
+    AddReport {
         repo: ident.root_path.clone(),
         changed,
         read: applied.read,
@@ -141,7 +212,7 @@ pub async fn add(
         delta: applied.summary,
         warnings: finish_warnings(log.warnings, log.omitted),
         provenance: log.provenance,
-    })
+    }
 }
 
 /// The incremental half of `reindex`: the same delta as `add` plus the files
@@ -162,7 +233,11 @@ pub(crate) async fn reindex_delta(
     };
     let delta = resolve(deps, ident, repo, pending, opts, &mut log).await?;
     let applied = apply(deps, ident, repo, delta, true, false, opts, &mut log).await?;
-    Ok(Ok(IndexReport {
+    Ok(Ok(delta_index_report(ident, applied, log)))
+}
+
+fn delta_index_report(ident: &RepoIdentity, applied: Applied, log: Log) -> IndexReport {
+    IndexReport {
         repo: ident.root_path.clone(),
         files: applied.read,
         nodes: applied.nodes,
@@ -177,7 +252,7 @@ pub(crate) async fn reindex_delta(
         warnings: finish_warnings(log.warnings, log.omitted),
         provenance: log.provenance,
         ..Default::default()
-    }))
+    }
 }
 
 /// Indexed paths and content hashes, read only when git reported something.
@@ -522,11 +597,7 @@ async fn write_stamp(
     force: bool,
     log: &mut Log,
 ) -> Result<()> {
-    if !force
-        && repo.commit_sha == delta.head
-        && repo.worktree_paths.as_ref() == Some(&delta.worktree)
-        && repo.listing_rules.as_deref() == Some(rules)
-    {
+    if !force && stamp_matches(repo, delta, rules) {
         return Ok(());
     }
     deps.store
@@ -542,6 +613,12 @@ async fn write_stamp(
         ),
     ));
     Ok(())
+}
+
+fn stamp_matches(repo: &Repo, delta: &Delta, rules: &str) -> bool {
+    repo.commit_sha == delta.head
+        && repo.worktree_paths.as_ref() == Some(&delta.worktree)
+        && repo.listing_rules.as_deref() == Some(rules)
 }
 
 #[cfg(test)]
@@ -614,6 +691,138 @@ mod tests {
             changes: uncommitted,
             ..Default::default()
         }
+    }
+
+    #[tokio::test]
+    async fn read_only_delta_precheck_matches_reports_and_rejects_stale_inputs() {
+        use crate::application::index::{reindex, reindex_if_current};
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let store = FakeStore::default();
+        let comms = FakeCommunities::default();
+        let emb = FakeEmbedder::default();
+        let ext = FakeExtractor;
+        let source = "pub fn unchanged() {}";
+        write(root, "src/lib.rs", source);
+        write(root, "generated/page.md", "excluded");
+        let repo = indexed_repo(root, &store, &[("src/lib.rs", source)], &[]);
+        let opts = IndexOptions {
+            skip_dirs: vec!["generated".into()],
+            ..IndexOptions::default()
+        };
+        store.repo.lock().unwrap().as_mut().unwrap().listing_rules = Some(opts.listing_rules());
+        let clean_indexed_repo = store.repo.lock().unwrap().clone().unwrap();
+        let excluded = FakeVcs {
+            head: Some("abc".into()),
+            changes: vec![ch("generated/page.md", ChangeStatus::Added)],
+            ..Default::default()
+        };
+        let excluded_deps = deps(&store, &comms, &emb, &ext, &excluded);
+        let checked_add = add_if_current(excluded_deps, root, None, &opts)
+            .await
+            .unwrap()
+            .unwrap();
+        let real_add = add(excluded_deps, root, None, opts.clone()).await.unwrap();
+        assert_eq!(
+            serde_json::to_value(checked_add).unwrap(),
+            serde_json::to_value(real_add).unwrap()
+        );
+        let checked_reindex = reindex_if_current(excluded_deps, root, &opts)
+            .await
+            .unwrap()
+            .unwrap();
+        let real_reindex = reindex(excluded_deps, root, opts.clone()).await.unwrap();
+        assert_eq!(
+            serde_json::to_value(checked_reindex).unwrap(),
+            serde_json::to_value(real_reindex).unwrap()
+        );
+
+        async fn stale(deps: Deps<'_>, root: &Path, opts: &IndexOptions) {
+            assert!(add_if_current(deps, root, None, opts)
+                .await
+                .unwrap()
+                .is_none());
+            assert!(reindex_if_current(deps, root, opts)
+                .await
+                .unwrap()
+                .is_none());
+        }
+
+        // A different HEAD, even when only excluded files changed, needs a stamp.
+        let other_head = FakeVcs {
+            head: Some("def".into()),
+            ..Default::default()
+        };
+        stale(deps(&store, &comms, &emb, &ext, &other_head), root, &opts).await;
+        // A new dirty source path also needs a stamp when its hash is unchanged.
+        let dirty = FakeVcs {
+            head: Some("abc".into()),
+            changes: vec![ch("src/lib.rs", ChangeStatus::Modified)],
+            ..Default::default()
+        };
+        let dirty_deps = deps(&store, &comms, &emb, &ext, &dirty);
+        stale(dirty_deps, root, &opts).await;
+        store.repo.lock().unwrap().as_mut().unwrap().worktree_paths =
+            Some(vec!["src/lib.rs".into()]);
+        assert!(add_if_current(dirty_deps, root, None, &opts)
+            .await
+            .unwrap()
+            .is_some());
+        assert!(reindex_if_current(dirty_deps, root, &opts)
+            .await
+            .unwrap()
+            .is_some());
+        write(root, "src/lib.rs", "pub fn changed() {}");
+        stale(dirty_deps, root, &opts).await;
+        write(root, "src/lib.rs", source);
+
+        // A modified ignore control file can remove an indexed source while
+        // its dirty path and the repository HEAD remain unchanged.
+        write(
+            root,
+            ".ignore",
+            "src/lib.rs
+",
+        );
+        store.repo.lock().unwrap().as_mut().unwrap().worktree_paths = Some(vec![".ignore".into()]);
+        let control = FakeVcs {
+            head: Some("abc".into()),
+            changes: vec![ch(".ignore", ChangeStatus::Modified)],
+            ignored: vec!["src/lib.rs".into()],
+            ..Default::default()
+        };
+        stale(deps(&store, &comms, &emb, &ext, &control), root, &opts).await;
+
+        *store.repo.lock().unwrap() = Some(clean_indexed_repo.clone());
+        *store.missing.lock().unwrap() = vec![chunk(repo, "missing-model-input")];
+        stale(excluded_deps, root, &opts).await;
+        store.missing.lock().unwrap().clear();
+        stale(excluded_deps, root, &IndexOptions::default()).await;
+        store.repo.lock().unwrap().as_mut().unwrap().worktree_paths = None;
+        stale(excluded_deps, root, &opts).await;
+
+        *store.repo.lock().unwrap() = Some(clean_indexed_repo);
+        let since = FakeVcs {
+            head: Some("abc".into()),
+            diffs: [("old".into(), vec![ch("src/lib.rs", ChangeStatus::Modified)])]
+                .into_iter()
+                .collect(),
+            ..Default::default()
+        };
+        write(root, "src/lib.rs", "pub fn changed() {}");
+        assert!(add_if_current(
+            deps(&store, &comms, &emb, &ext, &since),
+            root,
+            Some("old"),
+            &opts
+        )
+        .await
+        .unwrap()
+        .is_none());
+
+        assert!(store.writes.lock().unwrap().is_empty());
+        assert!(emb.calls.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

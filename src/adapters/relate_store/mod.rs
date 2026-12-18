@@ -3,7 +3,10 @@
 use anyhow::{ensure, Context, Result};
 use relate::{Connection, Database, OpenMode, OpenOptions};
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Mutex,
+};
 
 pub mod codec;
 pub mod community;
@@ -20,6 +23,7 @@ use std::time::Duration;
 pub struct RelateStore {
     db: Database,
     writable: bool,
+    changed: AtomicBool,
     writer: Mutex<()>,
 }
 
@@ -48,6 +52,7 @@ impl RelateStore {
         Ok(Self {
             db,
             writable,
+            changed: AtomicBool::new(writable && !initialized),
             writer: Mutex::new(()),
         })
     }
@@ -66,7 +71,13 @@ impl RelateStore {
             .map_err(|_| anyhow::anyhow!("Relate writer lock poisoned"))?;
         let mut connection = self.db.connect()?;
         connection.begin()?;
-        finish(&mut connection, change)
+        let result = finish(&mut connection, change)?;
+        self.changed.store(true, Ordering::Release);
+        Ok(result)
+    }
+
+    fn has_committed_changes(&self) -> bool {
+        self.changed.load(Ordering::Acquire)
     }
 
     pub fn ensure_vector_index(&self, kind: VectorKind, dimensions: usize) -> Result<()> {
@@ -76,7 +87,9 @@ impl RelateStore {
             .lock()
             .map_err(|_| anyhow::anyhow!("Relate writer lock poisoned"))?;
         let mut conn = self.db.connect()?;
-        kind.create_index(&mut conn, dimensions)
+        kind.create_index(&mut conn, dimensions)?;
+        self.changed.store(true, Ordering::Release);
+        Ok(())
     }
 }
 
