@@ -1,7 +1,8 @@
 //! Ollama embedder: `POST {base_url}/api/embed` with an array `input`.
 
-use super::{http_client, post_json_with_retry, validate_dimensions};
+use super::{http_client, post_json_with_retry, validate_dimensions, INPUT_VERSION};
 use crate::adapters::config::EmbeddingConfig;
+use crate::domain::model::ModelRef;
 use crate::ports::embedder::Embedder;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -48,6 +49,17 @@ struct Response {
     embeddings: Vec<Vec<f32>>,
 }
 
+#[derive(Deserialize)]
+struct ModelList {
+    models: Vec<InstalledModel>,
+}
+
+#[derive(Deserialize)]
+struct InstalledModel {
+    name: String,
+    digest: String,
+}
+
 /// Decode an Ollama `/api/embed` body into `expected` validated vectors.
 fn parse_response(body: &str, expected: usize, dimensions: usize) -> Result<Vec<Vec<f32>>> {
     let response: Response =
@@ -73,6 +85,44 @@ impl Embedder for OllamaEmbedder {
     }
     fn dimensions(&self) -> usize {
         self.dimensions
+    }
+
+    async fn model_ref(&self) -> Result<ModelRef> {
+        let list: ModelList = self
+            .client
+            .get(format!("{}/api/tags", self.base_url.trim_end_matches('/')))
+            .send()
+            .await
+            .context("resolve Ollama model revision")?
+            .error_for_status()
+            .context("list Ollama model revisions")?
+            .json()
+            .await
+            .context("decode Ollama model list")?;
+        let tag = if self
+            .model
+            .rsplit('/')
+            .next()
+            .is_some_and(|name| name.contains(':'))
+        {
+            self.model.clone()
+        } else {
+            format!("{}:latest", self.model)
+        };
+        let model = list
+            .models
+            .into_iter()
+            .find(|entry| entry.name == tag || entry.name == self.model)
+            .with_context(|| format!("Ollama model {tag} is unavailable"))?;
+        anyhow::ensure!(
+            model.digest.len() == 64 && model.digest.bytes().all(|b| b.is_ascii_hexdigit()),
+            "Ollama model {tag} has no valid revision digest"
+        );
+        Ok(ModelRef {
+            provider: self.provider().into(),
+            model_id: format!("{tag}@{}#{INPUT_VERSION}", model.digest),
+            dimensions: self.dimensions,
+        })
     }
 
     async fn embed(&self, input: &str) -> Result<Vec<f32>> {
@@ -131,10 +181,11 @@ mod tests {
             model: "m".into(),
             dimensions: 768,
             base_url: Some(format!("http://{address}")),
+            revision: None,
         };
         let embedder = OllamaEmbedder::new(&config).unwrap();
-        let first = embedder.model_ref();
-        let second = embedder.model_ref();
+        let first = embedder.model_ref().await.unwrap();
+        let second = embedder.model_ref().await.unwrap();
         assert_ne!(
             first, second,
             "a mutable tag must not reuse a different revision's vectors"
@@ -160,6 +211,7 @@ mod tests {
             model: "m".into(),
             dimensions: 3,
             base_url: Some("http://h:1/".into()),
+            revision: None,
         };
         assert_eq!(
             OllamaEmbedder::new(&cfg).unwrap().url(),

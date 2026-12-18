@@ -340,6 +340,22 @@ pub async fn extract_and_analyze(
     Ok((bundle, call_resolution))
 }
 
+/// A clean Git stamp can still need vectors for a changed model or input
+/// format, or after an interrupted embedding refresh.
+pub(crate) async fn needs_embeddings(deps: Deps<'_>, repo_id: Uuid) -> Result<bool> {
+    let model = deps.embedder.model_ref().await?;
+    Ok(!deps
+        .store
+        .chunks_missing_embeddings(repo_id, &model)
+        .await?
+        .is_empty()
+        || !deps
+            .communities
+            .communities_needing_summary(repo_id, &model)
+            .await?
+            .is_empty())
+}
+
 /// Embed every chunk the store reports as missing for the embedder's model, in
 /// batches of ≤ [`EMBED_BATCH`]. Returns the number embedded.
 pub async fn embed_missing(
@@ -347,7 +363,7 @@ pub async fn embed_missing(
     repo_id: Uuid,
     provenance: &mut Vec<Breadcrumb>,
 ) -> Result<usize> {
-    let model = deps.embedder.model_ref();
+    let model = deps.embedder.model_ref().await?;
     let missing = deps
         .store
         .chunks_missing_embeddings(repo_id, &model)
@@ -374,6 +390,7 @@ pub async fn embed_missing(
             .zip(vectors)
             .map(|((c, text), v)| (c.id, crate::domain::hash::sha256_hex(text), v))
             .collect();
+        deps.embedder.ensure_model(&model).await?;
         deps.store.save_embeddings(&model, &rows).await?;
         done += rows.len();
         tracing::info!(done, total, "embedded batch");
@@ -410,7 +427,7 @@ pub async fn rebuild_hierarchy(deps: Deps<'_>, repo_id: Uuid) -> Result<Hierarch
     // L1: communities, each with its composed L2 summary text and key.
     let det = detect(repo_id, &graph.nodes, &graph.edges);
     let (mut communities, members) = to_communities(&det, repo_id);
-    let model = deps.embedder.model_ref();
+    let model = deps.embedder.model_ref().await?;
     let texts: Vec<String> = {
         let ctx = SummaryContext::new(&graph.nodes, &graph.edges, &communities, &members);
         communities
@@ -453,6 +470,7 @@ pub async fn rebuild_hierarchy(deps: Deps<'_>, repo_id: Uuid) -> Result<Hierarch
             .embed(text)
             .await
             .with_context(|| format!("summary embedding for {}", c.label))?;
+        deps.embedder.ensure_model(&model).await?;
         deps.communities
             .save_summary_embedding(c.id, &model, &vector)
             .await?;
@@ -690,6 +708,7 @@ pub async fn index(deps: Deps<'_>, root: &Path, opts: IndexOptions) -> Result<In
         worktree_paths: None,
         listing_rules: None,
     };
+    let model = deps.embedder.model_ref().await?;
     deps.store.upsert_repo(&repo).await?;
     deps.store.replace_repo(ident.id, &bundle).await?;
     provenance.push(Breadcrumb::new(
@@ -711,6 +730,7 @@ pub async fn index(deps: Deps<'_>, root: &Path, opts: IndexOptions) -> Result<In
     report.communities = hier.communities.len();
     report.summaries_recomputed = hier.summaries_recomputed;
     provenance.extend(hier.provenance);
+    deps.embedder.ensure_model(&model).await?;
     deps.store
         .set_repo_stamp(ident.id, head_sha.as_deref(), &worktree_paths, &rules)
         .await?;
@@ -761,6 +781,7 @@ pub async fn reindex(deps: Deps<'_>, root: &Path, opts: IndexOptions) -> Result<
         && clean
         && existing.worktree_paths.as_ref().is_some_and(Vec::is_empty)
         && existing.listing_rules.as_deref() == Some(rules.as_str())
+        && !needs_embeddings(deps, existing.id).await?
     {
         tracing::info!(repo = %ident.root_path, "reindex skipped: HEAD is the stamp and nothing is uncommitted");
         return Ok(IndexReport {

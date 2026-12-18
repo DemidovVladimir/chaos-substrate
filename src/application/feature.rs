@@ -293,8 +293,8 @@ async fn retrieve(
     embedding: &[f32],
     file_ids: Option<&[Uuid]>,
     entry_files: &[Uuid],
+    model: &crate::domain::model::ModelRef,
 ) -> Result<Candidates> {
-    let model = deps.embedder.model_ref();
     let mut hit_by_chunk: HashMap<Uuid, Hit> = HashMap::new();
     let mut counts = BTreeMap::new();
     let mut to_candidates = |hits: Vec<Hit>, channel: Channel| -> Vec<Candidate> {
@@ -358,7 +358,7 @@ async fn retrieve(
 
     let semantic = deps
         .search
-        .semantic(repo.id, &model, embedding, scope.as_deref(), SEMANTIC_LIMIT)
+        .semantic(repo.id, model, embedding, scope.as_deref(), SEMANTIC_LIMIT)
         .await
         .context("semantic search")?;
     let semantic = to_candidates(semantic, Channel::Semantic);
@@ -388,7 +388,7 @@ pub async fn feature(
     let budget_tokens = req.budget_tokens.clamp(MIN_BUDGET, MAX_BUDGET);
     let question = req.question.trim().to_string();
     anyhow::ensure!(!question.is_empty(), "feature: the question is empty");
-    let model = deps.embedder.model_ref();
+    let model = deps.embedder.model_ref().await?;
     let mut provenance = Vec::new();
     let mut warnings = Vec::new();
 
@@ -398,6 +398,7 @@ pub async fn feature(
         .embed(&question)
         .await
         .context("embedding the question")?;
+    deps.embedder.ensure_model(&model).await?;
     provenance.push(Breadcrumb::new(
         source::EMBEDDING,
         "embed",
@@ -536,6 +537,7 @@ pub async fn feature(
         &embedding,
         file_ids.as_deref(),
         &entry_files,
+        &model,
     )
     .await?;
     let fused = fusion::fuse(cands.channels, FUSE_LIMIT);

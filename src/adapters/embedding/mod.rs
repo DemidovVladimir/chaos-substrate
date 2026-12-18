@@ -15,6 +15,9 @@ use std::time::Duration;
 
 /// Per-request timeout; generous because a local Ollama queues requests.
 pub const HTTP_TIMEOUT: Duration = Duration::from_secs(300);
+/// Version of the contextual chunk input contract. Raw query and summary
+/// prompts are retained; only the generated source line suffix is removed.
+const INPUT_VERSION: &str = "context-v1";
 /// Retries after the initial attempt for transient failures.
 const MAX_RETRY_TIMES: usize = 3;
 

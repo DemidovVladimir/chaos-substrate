@@ -1,7 +1,8 @@
 //! OpenAI embedder: `POST /v1/embeddings`, bearer auth from `OPENAI_API_KEY`.
 
-use super::{http_client, post_json_with_retry, validate_dimensions};
+use super::{http_client, post_json_with_retry, validate_dimensions, INPUT_VERSION};
 use crate::adapters::config::EmbeddingConfig;
+use crate::domain::model::ModelRef;
 use crate::ports::embedder::Embedder;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -15,6 +16,7 @@ pub struct OpenAiEmbedder {
     client: Client,
     api_key: String,
     model: String,
+    revision: Option<String>,
     dimensions: usize,
 }
 
@@ -27,6 +29,7 @@ impl OpenAiEmbedder {
             client: http_client("OpenAI")?,
             api_key,
             model: cfg.model.clone(),
+            revision: cfg.revision.clone(),
             dimensions: cfg.dimensions,
         })
     }
@@ -80,6 +83,15 @@ impl Embedder for OpenAiEmbedder {
     }
     fn dimensions(&self) -> usize {
         self.dimensions
+    }
+
+    async fn model_ref(&self) -> Result<ModelRef> {
+        let revision = self.revision.as_deref().unwrap_or("provider-model-id");
+        Ok(ModelRef {
+            provider: self.provider().into(),
+            model_id: format!("{}@{revision}#{INPUT_VERSION}", self.model),
+            dimensions: self.dimensions,
+        })
     }
 
     async fn embed(&self, input: &str) -> Result<Vec<f32>> {
