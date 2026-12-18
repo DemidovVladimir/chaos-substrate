@@ -103,6 +103,45 @@ mod tests {
     use super::*;
     use crate::adapters::config::EmbeddingProvider;
 
+    #[tokio::test]
+    async fn same_tag_changed_revision_has_different_storage_identity() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = server.local_addr().unwrap();
+        let task = tokio::spawn(async move {
+            for digit in ["a", "b"] {
+                let (mut stream, _) = server.accept().await.unwrap();
+                let mut buf = [0; 2048];
+                let count = stream.read(&mut buf).await.unwrap();
+                assert!(String::from_utf8_lossy(&buf[..count]).starts_with("GET /api/tags "));
+                let body = serde_json::json!({"models": [
+                    {"name":"m:latest", "digest":digit.repeat(64)}
+                ]})
+                .to_string();
+                stream.write_all(format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                ).as_bytes()).await.unwrap();
+            }
+        });
+        let config = EmbeddingConfig {
+            provider: EmbeddingProvider::Ollama,
+            model: "m".into(),
+            dimensions: 768,
+            base_url: Some(format!("http://{address}")),
+        };
+        let embedder = OllamaEmbedder::new(&config).unwrap();
+        let first = embedder.model_ref();
+        let second = embedder.model_ref();
+        assert_ne!(
+            first, second,
+            "a mutable tag must not reuse a different revision's vectors"
+        );
+        task.await.unwrap();
+    }
+
     #[test]
     fn request_body_shape() {
         let inputs = vec!["a".to_string(), "b".to_string()];
