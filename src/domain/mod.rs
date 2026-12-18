@@ -5,6 +5,7 @@ pub mod chunking;
 pub mod community;
 pub mod fusion;
 pub mod hash;
+pub mod history;
 pub mod model;
 pub mod provenance;
 pub mod solidity;

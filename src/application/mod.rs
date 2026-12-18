@@ -9,6 +9,7 @@ pub mod delta;
 pub mod entry_points;
 pub mod feature;
 pub mod graphql_entry;
+pub mod history;
 pub mod index;
 pub mod project_compose;
 pub mod project_feature;
