@@ -2,6 +2,7 @@
 pub mod abi;
 pub mod budget;
 pub mod chunking;
+pub mod claim_review;
 pub mod community;
 pub mod fusion;
 pub mod hash;

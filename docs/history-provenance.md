@@ -152,3 +152,10 @@ cargo run --release --locked --example history_compact -- query compact.rl sampl
 
 Use an isolated directory for these measurements and `/usr/bin/time -l`
 (macOS) or `/usr/bin/time -v` (Linux) to record process CPU and peak RSS.
+
+## Review of extracted claims
+
+For model-generated claims from long source descriptions, use the offline
+[source-backed claim verifier](claim-review.md). The collected history fields
+continue to come from the source adapters. A supported compact claim is ready
+for human review, and automatic fact capture remains disabled.

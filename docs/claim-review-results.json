@@ -1,0 +1,143 @@
+{
+  "cases": 32,
+  "real_linear_cases": 14,
+  "synthetic_cases": 18,
+  "answerable": 24,
+  "missing_target": 8,
+  "model": "claude-haiku-5-5",
+  "effort": "low",
+  "review_independence": "separate tool-free model calls, blind arm names, no gold labels; same model family",
+  "arms": {
+    "full": {
+      "requests": 5,
+      "input_tokens": 60563,
+      "output_tokens": 13994,
+      "wall_s": 59.543,
+      "reported_list_cost_usd": 0.016135,
+      "source_chars": 57085,
+      "gold_lines_present": 63,
+      "gold_lines_total": 63,
+      "mechanically_valid": 27,
+      "strict_exact": 27,
+      "raw_nulls": 6,
+      "review_verdicts": {
+        "correct_abstention": 3,
+        "supported": 24,
+        "partial": 1,
+        "unsupported": 1,
+        "missed_answer": 3
+      }
+    },
+    "dense": {
+      "requests": 4,
+      "input_tokens": 32205,
+      "output_tokens": 17096,
+      "wall_s": 67.856,
+      "reported_list_cost_usd": 0.012014,
+      "source_chars": 18643,
+      "gold_lines_present": 49,
+      "gold_lines_total": 63,
+      "mechanically_valid": 30,
+      "strict_exact": 30,
+      "raw_nulls": 4,
+      "review_verdicts": {
+        "correct_abstention": 3,
+        "supported": 20,
+        "unsupported": 4,
+        "partial": 4,
+        "missed_answer": 1
+      }
+    },
+    "span": {
+      "requests": 4,
+      "input_tokens": 32097,
+      "output_tokens": 15560,
+      "wall_s": 62.601,
+      "reported_list_cost_usd": 0.011225,
+      "source_chars": 18643,
+      "gold_lines_present": 49,
+      "gold_lines_total": 63,
+      "mechanically_valid": 31,
+      "strict_exact": 31,
+      "raw_nulls": 4,
+      "review_verdicts": {
+        "correct_abstention": 3,
+        "supported": 22,
+        "partial": 6,
+        "missed_answer": 1
+      }
+    }
+  },
+  "shared_full_source_review": {
+    "requests": 6,
+    "input_tokens": 80552,
+    "output_tokens": 27808,
+    "wall_s": 123.212,
+    "reported_list_cost_usd": 0.026333
+  },
+  "local_embedding": {
+    "requests": 83,
+    "inputs": 584,
+    "tokens": 31657,
+    "model_ms": 10802.044002,
+    "wall_ms": 10978.71762001887
+  },
+  "benchmark_elapsed_s": 324.41,
+  "benchmark_peak_rss_bytes": 180830208,
+  "benchmark_peak_footprint_bytes": 20218312,
+  "rust_offline_gate": {
+    "cases": 32,
+    "proposals_total": 96,
+    "rust_prepare_inputs": 95,
+    "rust_review_inputs": 88,
+    "prepare_elapsed_s": 0.5639256669674069,
+    "review_elapsed_s": 0.0385991248767823,
+    "mechanical": {
+      "full": {
+        "prepared": 27,
+        "rejected": 5
+      },
+      "dense": {
+        "prepared": 30,
+        "rejected": 2
+      },
+      "span": {
+        "prepared": 31,
+        "rejected": 0
+      }
+    },
+    "review": {
+      "full": {
+        "abstained": 3,
+        "review_ready": 20,
+        "positive_review_ready": 18,
+        "rejected": 4,
+        "negative_review_ready": 2
+      },
+      "dense": {
+        "abstained": 3,
+        "review_ready": 19,
+        "positive_review_ready": 16,
+        "rejected": 8,
+        "negative_review_ready": 3
+      },
+      "span": {
+        "abstained": 3,
+        "review_ready": 22,
+        "positive_review_ready": 18,
+        "rejected": 6,
+        "negative_review_ready": 4
+      }
+    },
+    "stale_source_rejected": true,
+    "written_to_kb": 0,
+    "error_counts": {
+      "claim_budget": 7,
+      "upstream_invalid_span": 1,
+      "stale_source_control_review_mismatch": 1
+    }
+  },
+  "rust_prepare_peak_rss_bytes": 7815168,
+  "rust_review_peak_rss_bytes": 7487488,
+  "automatic_claim_writes_enabled": false
+}

@@ -1,0 +1,418 @@
+//! Offline evidence verification for source-backed claim candidates.
+//! A passing entailment review is a human-review candidate, never a store write.
+
+use crate::domain::hash::sha256_hex;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+const CLAIM_WORDS: usize = 45;
+const CLAIM_CHARS: usize = 320;
+const QUOTE_WORDS: usize = 25;
+const QUOTE_CHARS: usize = 200;
+const MAX_EVIDENCE: usize = 4;
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClaimError {
+    UnanchoredQuote,
+    AmbiguousQuote,
+    InvalidSource,
+    DuplicateBlock,
+    UnknownBlock,
+    ClaimBudget,
+    QuoteBudget,
+    TooManyEvidence,
+    ClaimEvidenceMismatch,
+    DuplicateEvidence,
+    ReviewMismatch,
+    MissingReviewer,
+}
+
+// Remove literal Markdown bold markers while retaining original byte offsets.
+fn markdown_view(text: &str) -> (String, Vec<usize>) {
+    let mut plain = String::new();
+    let mut positions = Vec::new();
+    let mut i = 0;
+    while i < text.len() {
+        if text[i..].starts_with("**") {
+            i += 2;
+            continue;
+        }
+        let width = text[i..].chars().next().unwrap().len_utf8();
+        plain.push_str(&text[i..i + width]);
+        positions.extend(i..i + width);
+        i += width;
+    }
+    (plain, positions)
+}
+
+/// Search at every valid character boundary, including overlapping matches.
+fn unique_match(text: &str, quote: &str) -> Result<Option<usize>, ClaimError> {
+    if quote.trim().is_empty() {
+        return Err(ClaimError::UnanchoredQuote);
+    }
+    let mut matches = text
+        .char_indices()
+        .filter_map(|(i, _)| text[i..].starts_with(quote).then_some(i));
+    let first = matches.next();
+    if matches.next().is_some() {
+        return Err(ClaimError::AmbiguousQuote);
+    }
+    Ok(first)
+}
+
+/// Return the exact original byte range of a unique quote. The only repair
+/// allowed is removal of literal `**` markers during matching.
+pub fn locate_quote(text: &str, quote: &str) -> Result<(usize, usize), ClaimError> {
+    if let Some(start) = unique_match(text, quote)? {
+        return Ok((start, start + quote.len()));
+    }
+    let (plain, positions) = markdown_view(text);
+    let needle = quote.replace("**", "");
+    let start = unique_match(&plain, &needle)?.ok_or(ClaimError::UnanchoredQuote)?;
+    Ok((positions[start], positions[start + needle.len() - 1] + 1))
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SourceBlock {
+    pub id: String,
+    pub line: usize,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClaimSource {
+    pub source_id: String,
+    pub revision: String,
+    pub locator: Option<String>,
+    pub blocks: Vec<SourceBlock>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Quote {
+    pub block: String,
+    pub quote: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClaimProposal {
+    pub claim: Option<String>,
+    pub evidence: Vec<Quote>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct SourceSpan {
+    pub block: String,
+    pub line: usize,
+    pub start_byte: usize,
+    pub end_byte: usize,
+    pub quote: String,
+    pub block_sha256: String,
+}
+
+#[derive(Debug, Serialize)]
+struct VerifiedCandidate {
+    source_id: String,
+    revision: String,
+    locator: Option<String>,
+    source_sha256: String,
+    claim: Option<String>,
+    evidence: Vec<SourceSpan>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PreparedClaim {
+    candidate_sha256: String,
+    #[serde(flatten)]
+    candidate: VerifiedCandidate,
+}
+
+impl PreparedClaim {
+    pub fn candidate_sha256(&self) -> &str {
+        &self.candidate_sha256
+    }
+}
+
+fn within_budget(text: &str, chars: usize, words: usize) -> bool {
+    !text.trim().is_empty()
+        && text.chars().count() <= chars
+        && text.split_whitespace().count() <= words
+}
+
+/// Verify source identity, evidence and the pilot's compactness budget. The
+/// source may be empty for a genuine abstention. The fingerprint covers the
+/// complete supplied source snapshot (including uncited blocks) and candidate.
+pub fn prepare_claim(
+    source: &ClaimSource,
+    proposal: &ClaimProposal,
+) -> Result<PreparedClaim, ClaimError> {
+    if source.source_id.trim().is_empty() || source.revision.trim().is_empty() {
+        return Err(ClaimError::InvalidSource);
+    }
+    let mut blocks = BTreeMap::new();
+    for block in &source.blocks {
+        if block.id.trim().is_empty() || block.line == 0 {
+            return Err(ClaimError::InvalidSource);
+        }
+        if blocks.insert(block.id.as_str(), block).is_some() {
+            return Err(ClaimError::DuplicateBlock);
+        }
+    }
+    if proposal.claim.is_none() != proposal.evidence.is_empty() {
+        return Err(ClaimError::ClaimEvidenceMismatch);
+    }
+    if proposal
+        .claim
+        .as_ref()
+        .is_some_and(|claim| !within_budget(claim, CLAIM_CHARS, CLAIM_WORDS))
+    {
+        return Err(ClaimError::ClaimBudget);
+    }
+    if proposal.evidence.len() > MAX_EVIDENCE {
+        return Err(ClaimError::TooManyEvidence);
+    }
+    let mut evidence = Vec::new();
+    let mut seen = BTreeSet::new();
+    for quoted in &proposal.evidence {
+        let block = blocks
+            .get(quoted.block.as_str())
+            .ok_or(ClaimError::UnknownBlock)?;
+        let (start_byte, end_byte) = locate_quote(&block.text, &quoted.quote)?;
+        let quote = &block.text[start_byte..end_byte];
+        if !within_budget(quote, QUOTE_CHARS, QUOTE_WORDS) {
+            return Err(ClaimError::QuoteBudget);
+        }
+        if !seen.insert((block.id.as_str(), start_byte, end_byte)) {
+            return Err(ClaimError::DuplicateEvidence);
+        }
+        evidence.push(SourceSpan {
+            block: block.id.clone(),
+            line: block.line,
+            start_byte,
+            end_byte,
+            quote: quote.to_owned(),
+            block_sha256: sha256_hex(&block.text),
+        });
+    }
+    // All fields have infallible JSON representations (strings, integers, lists).
+    let source_sha256 =
+        sha256_hex(&serde_json::to_string(source).map_err(|_| ClaimError::InvalidSource)?);
+    let candidate = VerifiedCandidate {
+        source_id: source.source_id.clone(),
+        revision: source.revision.clone(),
+        locator: source.locator.clone(),
+        source_sha256,
+        claim: proposal.claim.clone(),
+        evidence,
+    };
+    let candidate_sha256 =
+        sha256_hex(&serde_json::to_string(&candidate).map_err(|_| ClaimError::InvalidSource)?);
+    Ok(PreparedClaim {
+        candidate_sha256,
+        candidate,
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewVerdict {
+    Supported,
+    Partial,
+    Unsupported,
+    CorrectAbstention,
+    MissedAnswer,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ReviewDecision {
+    pub candidate_sha256: String,
+    pub reviewer: String,
+    pub verdict: ReviewVerdict,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Disposition {
+    ReviewReady,
+    Abstained,
+    Rejected,
+}
+
+/// A second review must identify the exact verified candidate and complete
+/// source snapshot. This records its disposition; it does not authorize a write.
+pub fn review_claim(
+    prepared: &PreparedClaim,
+    decision: &ReviewDecision,
+) -> Result<Disposition, ClaimError> {
+    if decision.candidate_sha256 != prepared.candidate_sha256 {
+        return Err(ClaimError::ReviewMismatch);
+    }
+    if decision.reviewer.trim().is_empty() {
+        return Err(ClaimError::MissingReviewer);
+    }
+    Ok(
+        match (prepared.candidate.claim.is_some(), decision.verdict) {
+            (true, ReviewVerdict::Supported) => Disposition::ReviewReady,
+            (false, ReviewVerdict::CorrectAbstention) => Disposition::Abstained,
+            _ => Disposition::Rejected,
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refuses_ambiguous_exact_and_overlapping_markdown_matches() {
+        assert_eq!(
+            locate_quote("same same", "same"),
+            Err(ClaimError::AmbiguousQuote)
+        );
+        assert_eq!(
+            locate_quote("a**a**a", "aa"),
+            Err(ClaimError::AmbiguousQuote)
+        );
+    }
+
+    #[test]
+    fn recovers_unicode_quote_as_exact_source_bytes_without_changing_dates() {
+        let text = "实验 **批准** 七天，12月21日";
+        let (start, end) = locate_quote(text, "批准 七天").unwrap();
+        assert_eq!(&text[start..end], "批准** 七天");
+        assert_eq!(
+            locate_quote(text, "批准 七天，12月22日"),
+            Err(ClaimError::UnanchoredQuote)
+        );
+    }
+
+    fn source() -> ClaimSource {
+        ClaimSource {
+            source_id: "issue-uuid".into(),
+            revision: "2026-12-21".into(),
+            locator: Some("issue:42".into()),
+            blocks: vec![
+                SourceBlock {
+                    id: "L1.1".into(),
+                    line: 1,
+                    text: "Approved **Cedar** limit: 20 items.".into(),
+                },
+                SourceBlock {
+                    id: "L2.1".into(),
+                    line: 2,
+                    text: "Earlier draft: 50 items.".into(),
+                },
+            ],
+        }
+    }
+    fn proposal() -> ClaimProposal {
+        ClaimProposal {
+            claim: Some("Cedar's approved limit is 20 items.".into()),
+            evidence: vec![Quote {
+                block: "L1.1".into(),
+                quote: "Cedar limit: 20 items.".into(),
+            }],
+        }
+    }
+
+    #[test]
+    fn review_is_bound_to_exact_source_snapshot_and_candidate() {
+        let mut doc = source();
+        let mut claim = proposal();
+        let prepared = prepare_claim(&doc, &claim).unwrap();
+        let review = ReviewDecision {
+            candidate_sha256: prepared.candidate_sha256.clone(),
+            reviewer: "Independent review".into(),
+            verdict: ReviewVerdict::Supported,
+        };
+        assert_eq!(
+            review_claim(&prepared, &review),
+            Ok(Disposition::ReviewReady)
+        );
+        assert_eq!(
+            prepared.candidate.evidence[0].quote,
+            "Cedar** limit: 20 items."
+        );
+        doc.blocks[1].text = "Revised later: 10 items.".into();
+        assert_eq!(
+            review_claim(&prepare_claim(&doc, &claim).unwrap(), &review),
+            Err(ClaimError::ReviewMismatch)
+        );
+        doc = source();
+        claim.claim = Some("Cedar's approved limit is 50 items.".into());
+        assert_eq!(
+            review_claim(&prepare_claim(&doc, &claim).unwrap(), &review),
+            Err(ClaimError::ReviewMismatch)
+        );
+        claim = proposal();
+        doc.revision = "2026-12-22".into();
+        assert_eq!(
+            review_claim(&prepare_claim(&doc, &claim).unwrap(), &review),
+            Err(ClaimError::ReviewMismatch)
+        );
+    }
+
+    #[test]
+    fn rejects_missing_duplicate_and_over_budget_evidence() {
+        let doc = source();
+        let mut claim = proposal();
+        claim.evidence.clear();
+        assert_eq!(
+            prepare_claim(&doc, &claim).unwrap_err(),
+            ClaimError::ClaimEvidenceMismatch
+        );
+        claim = proposal();
+        claim.evidence.push(claim.evidence[0].clone());
+        assert_eq!(
+            prepare_claim(&doc, &claim).unwrap_err(),
+            ClaimError::DuplicateEvidence
+        );
+        claim = proposal();
+        claim.claim = Some("word ".repeat(46));
+        assert_eq!(
+            prepare_claim(&doc, &claim).unwrap_err(),
+            ClaimError::ClaimBudget
+        );
+        claim = proposal();
+        claim.evidence[0].quote = "Cedar limit: 21 items.".into();
+        assert_eq!(
+            prepare_claim(&doc, &claim).unwrap_err(),
+            ClaimError::UnanchoredQuote
+        );
+    }
+
+    #[test]
+    fn review_never_promotes_an_abstention_or_rejected_claim() {
+        let doc = source();
+        let prepared = prepare_claim(&doc, &proposal()).unwrap();
+        for verdict in [
+            ReviewVerdict::Partial,
+            ReviewVerdict::Unsupported,
+            ReviewVerdict::CorrectAbstention,
+            ReviewVerdict::MissedAnswer,
+        ] {
+            let review = ReviewDecision {
+                candidate_sha256: prepared.candidate_sha256.clone(),
+                reviewer: "Reviewer".into(),
+                verdict,
+            };
+            assert_eq!(review_claim(&prepared, &review), Ok(Disposition::Rejected));
+        }
+        let abstained = prepare_claim(
+            &doc,
+            &ClaimProposal {
+                claim: None,
+                evidence: vec![],
+            },
+        )
+        .unwrap();
+        let review = ReviewDecision {
+            candidate_sha256: abstained.candidate_sha256.clone(),
+            reviewer: "Reviewer".into(),
+            verdict: ReviewVerdict::CorrectAbstention,
+        };
+        assert_eq!(
+            review_claim(&abstained, &review),
+            Ok(Disposition::Abstained)
+        );
+    }
+}
