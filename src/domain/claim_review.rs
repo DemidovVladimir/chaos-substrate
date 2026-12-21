@@ -278,6 +278,28 @@ pub fn prepare_capture(
     prepare(source, proposal, Some(target.to_owned()))
 }
 
+/// Evaluate one explicitly chosen capture assessment for human review. The
+/// caller supplies the semantic assessment; this function checks its binding
+/// and consistency with the proposed claim, and opens no store.
+pub fn review_capture_only(
+    prepared: &PreparedClaim,
+    capture: &CaptureDecision,
+) -> Result<Disposition, ClaimError> {
+    if prepared.candidate.target.is_none() {
+        return Err(ClaimError::InvalidTarget);
+    }
+    validate_review(prepared, &capture.candidate_sha256, &capture.reviewer)?;
+    Ok(
+        match (prepared.candidate.claim.is_some(), capture.verdict) {
+            (true, CaptureVerdict::Durable) => Disposition::ReviewReady,
+            (false, CaptureVerdict::MissingValue | CaptureVerdict::Transient) => {
+                Disposition::Abstained
+            }
+            _ => Disposition::Rejected,
+        },
+    )
+}
+
 /// A durable fact needs both evidence support and a separate capture decision
 /// bound to the exact source, proposed claim and requested value. A null claim
 /// can correctly skip a transient answer even when the answer exists in source.
@@ -290,23 +312,15 @@ pub fn review_capture(
         return Err(ClaimError::InvalidTarget);
     }
     validate_review(prepared, &entailment.candidate_sha256, &entailment.reviewer)?;
-    validate_review(prepared, &capture.candidate_sha256, &capture.reviewer)?;
-    Ok(
-        match (
-            prepared.candidate.claim.is_some(),
-            entailment.verdict,
-            capture.verdict,
-        ) {
-            (true, ReviewVerdict::Supported, CaptureVerdict::Durable) => Disposition::ReviewReady,
-            (false, ReviewVerdict::CorrectAbstention, CaptureVerdict::MissingValue)
-            | (
-                false,
-                ReviewVerdict::CorrectAbstention | ReviewVerdict::MissedAnswer,
-                CaptureVerdict::Transient,
-            ) => Disposition::Abstained,
-            _ => Disposition::Rejected,
-        },
-    )
+    let disposition = review_capture_only(prepared, capture)?;
+    Ok(match (disposition, entailment.verdict, capture.verdict) {
+        (Disposition::ReviewReady, ReviewVerdict::Supported, _) => Disposition::ReviewReady,
+        (Disposition::Abstained, ReviewVerdict::CorrectAbstention, _)
+        | (Disposition::Abstained, ReviewVerdict::MissedAnswer, CaptureVerdict::Transient) => {
+            Disposition::Abstained
+        }
+        _ => Disposition::Rejected,
+    })
 }
 
 /// A second review must identify the exact verified candidate and complete
@@ -644,6 +658,87 @@ mod tests {
         capture.verdict = CaptureVerdict::Durable;
         assert_eq!(
             review_capture(&prepared, &entailment, &capture),
+            Ok(Disposition::Rejected)
+        );
+    }
+
+    #[test]
+    fn single_capture_review_checks_target_and_exact_decision_binding() {
+        let doc = source();
+        let claim = proposal();
+        let prepared = prepare_capture(&doc, &claim, "Cedar's approved item limit").unwrap();
+        let mut capture = CaptureDecision {
+            candidate_sha256: prepared.candidate_sha256().into(),
+            reviewer: "Single capture reviewer".into(),
+            verdict: CaptureVerdict::Durable,
+        };
+        assert_eq!(
+            review_capture_only(&prepared, &capture),
+            Ok(Disposition::ReviewReady)
+        );
+        let other = prepare_capture(&doc, &claim, "Cedar's current effective date").unwrap();
+        assert_eq!(
+            review_capture_only(&other, &capture),
+            Err(ClaimError::ReviewMismatch)
+        );
+        let unscoped = prepare_claim(&doc, &claim).unwrap();
+        assert_eq!(
+            review_capture_only(&unscoped, &capture),
+            Err(ClaimError::InvalidTarget)
+        );
+        capture.reviewer.clear();
+        assert_eq!(
+            review_capture_only(&prepared, &capture),
+            Err(ClaimError::MissingReviewer)
+        );
+    }
+
+    #[test]
+    fn single_capture_review_rejects_non_durable_claims_and_inconsistent_abstentions() {
+        let doc = source();
+        let prepared = prepare_capture(&doc, &proposal(), "Cedar's approved item limit").unwrap();
+        for verdict in [
+            CaptureVerdict::MissingValue,
+            CaptureVerdict::Transient,
+            CaptureVerdict::IncompleteScope,
+            CaptureVerdict::Unsupported,
+        ] {
+            let capture = CaptureDecision {
+                candidate_sha256: prepared.candidate_sha256().into(),
+                reviewer: "Single capture reviewer".into(),
+                verdict,
+            };
+            assert_eq!(
+                review_capture_only(&prepared, &capture),
+                Ok(Disposition::Rejected)
+            );
+        }
+        let prepared = prepare_capture(
+            &doc,
+            &ClaimProposal {
+                claim: None,
+                evidence: vec![],
+            },
+            "Cedar's approved effective date",
+        )
+        .unwrap();
+        let mut capture = CaptureDecision {
+            candidate_sha256: prepared.candidate_sha256().into(),
+            reviewer: "Single capture reviewer".into(),
+            verdict: CaptureVerdict::MissingValue,
+        };
+        assert_eq!(
+            review_capture_only(&prepared, &capture),
+            Ok(Disposition::Abstained)
+        );
+        capture.verdict = CaptureVerdict::Transient;
+        assert_eq!(
+            review_capture_only(&prepared, &capture),
+            Ok(Disposition::Abstained)
+        );
+        capture.verdict = CaptureVerdict::Durable;
+        assert_eq!(
+            review_capture_only(&prepared, &capture),
             Ok(Disposition::Rejected)
         );
     }
