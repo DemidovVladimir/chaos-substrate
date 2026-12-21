@@ -385,3 +385,38 @@ fn default_project_registry_routes_normal_commands_without_starting_postgres() {
     assert!(calls.contains("<--config>"), "{calls}");
     assert!(!calls.contains("<--routes>"), "{calls}");
 }
+
+#[test]
+fn routed_wrapper_uses_existing_private_socket_for_mcp_and_project_registration() {
+    let fixture = Fixture::new("");
+    let routes = fixture
+        .dir
+        .path()
+        .join("home/.config/chaos-substrate/routes.toml");
+    fs::create_dir_all(routes.parent().unwrap()).unwrap();
+    fs::write(&routes, "").unwrap();
+    let socket = fixture
+        .dir
+        .path()
+        .join("home/.local/share/chaos-substrate/global/mcp.sock");
+    fs::create_dir_all(socket.parent().unwrap()).unwrap();
+    let short = tempfile::Builder::new()
+        .prefix("route-sock-")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let link = short.path().join("dir");
+    std::os::unix::fs::symlink(socket.parent().unwrap(), &link).unwrap();
+    let _listener = std::os::unix::net::UnixListener::bind(link.join("mcp.sock")).unwrap();
+    for args in [&["mcp"][..], &["claude-code-add", "project"][..]] {
+        let calls = fixture.success(args, &[]);
+        assert!(
+            calls.contains(&format!("<mcp-proxy> <--socket> <{}>", socket.display())),
+            "{calls}"
+        );
+        assert!(!calls.contains("DATABASE_URL"), "{calls}");
+    }
+    let tracked: serde_json::Value = serde_json::from_str(include_str!("../.mcp.json")).unwrap();
+    assert!(tracked["mcpServers"]["chaos-substrate"]["env"]
+        .get("DATABASE_URL")
+        .is_none());
+}
