@@ -345,3 +345,43 @@ fn doctor_reports_binary_failure_without_migrating() {
     assert_eq!(output.status.code(), Some(2));
     assert!(!calls.contains("<migrate>"), "{calls}");
 }
+
+#[test]
+fn default_project_registry_routes_normal_commands_without_starting_postgres() {
+    let fixture = Fixture::new("");
+    let routes = fixture
+        .dir
+        .path()
+        .join("home/.config/chaos-substrate/routes.toml");
+    fs::create_dir_all(routes.parent().unwrap()).unwrap();
+    fs::write(&routes, "").unwrap();
+    for args in [
+        &["doctor"][..],
+        &["--repo", "app", "feature", "question"][..],
+        &["mcp"][..],
+    ] {
+        let calls = fixture.success(args, &[]);
+        assert!(
+            calls.contains(&format!("<--routes> <{}>", routes.display())),
+            "{calls}"
+        );
+        assert!(!calls.contains("docker"), "{calls}");
+    }
+    let calls = fixture.success(
+        &["doctor"],
+        &[("CHAOS_CONFIG", fixture.config.to_str().unwrap())],
+    );
+    assert!(calls.contains("<--config>"), "{calls}");
+    assert!(!calls.contains("<--routes>"), "{calls}");
+    let calls = fixture.success(
+        &[
+            "feature",
+            "question",
+            "--config",
+            fixture.config.to_str().unwrap(),
+        ],
+        &[],
+    );
+    assert!(calls.contains("<--config>"), "{calls}");
+    assert!(!calls.contains("<--routes>"), "{calls}");
+}
