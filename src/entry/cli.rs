@@ -44,6 +44,9 @@ pub struct Cli {
     /// Path to chaos-substrate.toml (default: ./chaos-substrate.toml or env).
     #[arg(long, global = true)]
     pub config: Option<PathBuf>,
+    /// Registry of separate project configurations for routed CLI and MCP calls.
+    #[arg(long, global = true, conflicts_with = "config")]
+    pub routes: Option<PathBuf>,
     /// Path to a project chaos.toml (default: nearest ancestor of the cwd).
     #[arg(long, global = true)]
     pub project: Option<PathBuf>,
@@ -1323,7 +1326,47 @@ pub fn run() -> Result<()> {
     runtime.block_on(run_command(cli))
 }
 
-async fn run_command(cli: Cli) -> Result<()> {
+async fn run_command(mut cli: Cli) -> Result<()> {
+    if let Some(path) = cli.routes.take() {
+        let routes = super::routes::Routes::load(&path)?;
+        match &cli.command {
+            Command::Mcp => {
+                return super::mcp::serve(
+                    super::routes::RoutedServices::connect(routes, false).await?,
+                )
+                .await
+            }
+            #[cfg(unix)]
+            Command::McpShared { socket } => {
+                return super::mcp_shared::serve(
+                    super::routes::RoutedServices::connect(routes, true).await?,
+                    socket,
+                )
+                .await
+            }
+            Command::HistoryQuery { query, limit } => {
+                let query: Value = serde_json::from_str(query)?;
+                let service = super::routes::RoutedServices::connect(routes, false).await?;
+                return print_json(
+                    &service
+                        .call_from("history", &json!({"query":query,"limit":limit}), None)
+                        .await?,
+                );
+            }
+            Command::Doctor if cli.repo.is_none() && cli.project.is_none() => {
+                let mut ok = true;
+                for config in routes.configs() {
+                    println!("Project configuration {}", config.display());
+                    ok &= super::doctor::run(Some(config)).await?;
+                }
+                if !ok {
+                    std::process::exit(2);
+                }
+                return Ok(());
+            }
+            _ => routes.cli(&mut cli, &env::current_dir()?)?,
+        }
+    }
     let config_path = cli.config.as_deref();
     let project_path = cli.project.as_deref();
     match cli.command {
@@ -1428,7 +1471,7 @@ async fn run_command(cli: Cli) -> Result<()> {
         #[cfg(unix)]
         Command::McpShared { socket } => {
             let services = Services::connect(config_path, project_path).await?;
-            super::mcp_shared::serve(services, &socket).await
+            super::mcp_shared::serve(services.with_shared_reads(), &socket).await
         }
         #[cfg(unix)]
         Command::McpProxy { socket } => super::mcp_shared::proxy(&socket).await,

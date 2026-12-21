@@ -157,8 +157,27 @@ impl Drop for ServerSocket {
 // host's original default. There is no new public MCP tool or network listener.
 const CLIENT_CONTEXT: &str = "notifications/chaos/client_context";
 
+#[async_trait::async_trait]
+pub(super) trait ContextRunner: Send + Sync {
+    async fn call_from(&self, name: &str, args: &Value, cwd: Option<&Path>) -> Result<Value>;
+}
+
+#[async_trait::async_trait]
+impl ContextRunner for Services {
+    async fn call_from(&self, name: &str, args: &Value, cwd: Option<&Path>) -> Result<Value> {
+        self.call_tool_from(name, args, cwd).await
+    }
+}
+
+#[async_trait::async_trait]
+impl ContextRunner for super::routes::RoutedServices {
+    async fn call_from(&self, name: &str, args: &Value, cwd: Option<&Path>) -> Result<Value> {
+        self.call_from(name, args, cwd).await
+    }
+}
+
 struct ClientRunner<'a> {
-    services: &'a Services,
+    services: &'a dyn ContextRunner,
     cwd: Option<PathBuf>,
 }
 
@@ -167,12 +186,12 @@ impl mcp::ToolRunner for ClientRunner<'_> {
     async fn call(&self, name: &str, args: Value) -> Result<Value> {
         let bare = name.strip_prefix("chaos_").unwrap_or(name);
         self.services
-            .call_tool_from(bare, &args, self.cwd.as_deref())
+            .call_from(bare, &args, self.cwd.as_deref())
             .await
     }
 }
 
-async fn client(services: &Services, stream: UnixStream) -> Result<()> {
+async fn client(services: &dyn ContextRunner, stream: UnixStream) -> Result<()> {
     let (read, mut write) = stream.into_split();
     let mut reader = AsyncBufReader::new(read);
     let mut line = Vec::new();
@@ -224,10 +243,10 @@ async fn client(services: &Services, stream: UnixStream) -> Result<()> {
     Ok(())
 }
 
-pub async fn serve(services: Services, path: &Path) -> Result<()> {
+pub(super) async fn serve(services: impl ContextRunner + 'static, path: &Path) -> Result<()> {
     let uid = current_uid()?;
     let socket = ServerSocket::bind(path, uid).await?;
-    let services = Arc::new(services.with_shared_reads());
+    let services = Arc::new(services);
     tracing::info!(path = %socket.path.display(), "shared MCP server on private Unix socket");
     loop {
         let (stream, _) = socket.listener.accept().await?;
@@ -235,7 +254,7 @@ pub async fn serve(services: Services, path: &Path) -> Result<()> {
             Ok(peer) if peer.uid() == uid => {
                 let services = services.clone();
                 tokio::spawn(async move {
-                    if let Err(error) = client(&services, stream).await {
+                    if let Err(error) = client(services.as_ref(), stream).await {
                         tracing::debug!(%error, "shared MCP client disconnected");
                     }
                 });

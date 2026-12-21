@@ -181,11 +181,9 @@ The shared service determines the backend and project. For direct Relate
 registration, set `CHAOS_CONFIG` to the Relate configuration and omit
 `CHAOS_MCP_SOCKET`.
 The proxy exchanges the usual stdio MCP messages through the owner-only
-local socket and exits if its shared service stops. Every proxy inherits
-the service's configuration, environment, project and working directory.
-Pass explicit repository paths or configured aliases in tool calls when
-clients work in different directories. Run a separate service and socket
-for each distinct configuration or project.
+local socket and exits if its shared service stops. The shared host owns the configuration and environment. Each proxy sends its
+own working directory for omitted repository and relative path arguments.
+Explicit repository paths and project aliases are supported.
 
 The shared service opens a single read-only code generation lazily and
 reuses it across clients. On atomic database publication, subsequent
@@ -196,8 +194,39 @@ queries. A restarted service recovers its stale socket after acquiring
 its own socket lock. An existing ordinary MCP registration continues to
 use the `mcp` command.
 
-The server exposes exactly `chaos_index`, `chaos_reindex`, `chaos_add`, `chaos_feature`,
-`chaos_compose`, `chaos_correlations`, and returns the agent guide in its `initialize` response.
+The shared service can also route requests across distinct project graphs
+with one private socket. Declare each Relate configuration and its project
+manifest in a registry (paths relative to the registry file):
+
+```toml
+[[scopes]]
+config = "molecule-preview.toml"
+project = "/absolute/path/molecule/chaos.toml"
+
+[[scopes]]
+config = "another-project.toml"
+project = "/absolute/path/another/chaos.toml"
+```
+
+```sh
+chaos --routes /absolute/path/routes.toml mcp-shared --socket "$HOME/.chaos-mcp/code.sock"
+```
+
+The same registry works for the CLI and direct stdio MCP. The wrapper uses
+`~/.config/chaos-substrate/routes.toml` if it exists and no `CHAOS_CONFIG`
+is specified; `--config` continues to select a particular store. An explicit
+repository path can select any registered project, and repeated aliases are
+resolved within the client's project. A multi-repository call selects one
+project graph, so requests spanning distinct graphs need separate calls.
+Exact repository history requests use the identified source scope; wider
+history queries return bounded results from the registered graphs. Add new
+repositories to the appropriate project manifest and restart the shared host
+to refresh its registry. The existing `--config` option can create a new
+project independently.
+
+The server exposes `chaos_index`, `chaos_reindex`, `chaos_add`, `chaos_feature`,
+`chaos_compose`, `chaos_correlations`, and `chaos_history`, and returns the agent
+guide in its `initialize` response.
 
 ## Contextual chunking
 

@@ -18,6 +18,13 @@ ROOT="$(cd -P "$(dirname "$SOURCE")/.." && pwd)"
 CONFIG="${CHAOS_CONFIG:-$ROOT/chaos-substrate.toml}"
 DEFAULT_BIN="$ROOT/target/release/chaos"
 BIN="${CHAOS_BIN:-$DEFAULT_BIN}"
+ROUTES="${CHAOS_ROUTES:-}"
+if [ -z "$ROUTES" ] && [ -z "${CHAOS_CONFIG:-}" ] && [ -f "$HOME/.config/chaos-substrate/routes.toml" ]; then
+  ROUTES="$HOME/.config/chaos-substrate/routes.toml"
+fi
+if [ -n "$ROUTES" ]; then
+  case "$ROUTES" in /*) ;; *) ROUTES="$PWD/$ROUTES" ;; esac
+fi
 # The Claude helper changes directory before registration. Keep paths relative
 # to the invoker's original directory.
 case "$CONFIG" in /*) ;; *) CONFIG="$PWD/$CONFIG" ;; esac
@@ -57,7 +64,9 @@ Every other name passes straight through to the binary with this repo's
 config; unknown names get clap's own error.
 
 Environment:
-  CHAOS_CONFIG         Path to chaos-substrate.toml. Defaults to this repo's config.
+  CHAOS_CONFIG         Path to chaos-substrate.toml. Overrides the default route registry.
+  CHAOS_ROUTES         Registry for project-scoped commands. Defaults to
+                       ~/.config/chaos-substrate/routes.toml when present.
   CHAOS_BIN            Path to an existing pinned binary. Defaults to target/release/chaos.
   CHAOS_AGENT_BIN_DIR  Directory for install-agent. Defaults to ~/.local/bin.
   CHAOS_FORCE_BUILD    Set to 1 to rebuild the default release binary even if it exists.
@@ -278,14 +287,38 @@ chaos() {
 cmd="${1:-}"
 shift || true
 
+# A configured registry routes ordinary commands in Rust. The selected
+# project owns the database, including when a caller supplies an absolute
+# repository belonging to another project. Explicit config flags win.
+if [ -n "$ROUTES" ]; then
+  case "$cmd" in
+    ""|-h|--help|help|install-agent|ollama-setup|bootstrap|claude-code-add) ;;
+    mcp-proxy) ensure_binary; exec "$BIN" "$cmd" "$@" ;;
+    *)
+      ensure_binary
+      for arg in "$cmd" "$@"; do
+        case "$arg" in
+          --config|--config=*|--routes|--routes=*) exec "$BIN" "$cmd" "$@" ;;
+        esac
+      done
+      exec "$BIN" --routes "$ROUTES" "$cmd" "$@"
+      ;;
+  esac
+fi
+
 case "$cmd" in
   bootstrap)
     install_agent "${1:-${CHAOS_AGENT_BIN_DIR:-$HOME/.local/bin}}"
     ensure_binary
-    ensure_embedder_ready always
-    ensure_services
-    chaos migrate
-    chaos doctor
+    if [ -n "$ROUTES" ]; then
+      "$BIN" --routes "$ROUTES" migrate
+      "$BIN" --routes "$ROUTES" doctor
+    else
+      ensure_embedder_ready always
+      ensure_services
+      chaos migrate
+      chaos doctor
+    fi
     ;;
   install-agent)
     install_agent "${1:-${CHAOS_AGENT_BIN_DIR:-$HOME/.local/bin}}"
@@ -339,6 +372,9 @@ CLAUDE
         fi
         claude mcp add chaos-substrate --scope "$scope" \
           -- "$BIN" mcp-proxy --socket "$CHAOS_MCP_SOCKET"
+      elif [ -n "$ROUTES" ]; then
+        claude mcp add chaos-substrate --scope "$scope" \
+          -- "$BIN" --routes "$ROUTES" mcp
       elif [ "$(storage_backend)" = relate ]; then
         claude mcp add chaos-substrate --scope "$scope" \
           -- "$BIN" --config "$CONFIG" mcp
