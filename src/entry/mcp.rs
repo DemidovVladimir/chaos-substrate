@@ -119,7 +119,7 @@ pub async fn handle(runner: &dyn ToolRunner, request: &Value) -> Option<Value> {
 }
 
 /// Serve until stdin closes.
-pub async fn serve(services: Services) -> Result<()> {
+pub async fn serve(services: impl ToolRunner) -> Result<()> {
     let mut stdin = std::io::stdin();
     let mut stdout = std::io::stdout();
     tracing::info!(
