@@ -250,11 +250,27 @@ impl Project {
 
     /// Resolve `--repo <alias|path>` (None = cwd) to a canonical root path.
     pub fn resolve_repo(project: Option<&Project>, repo: Option<&str>) -> Result<PathBuf> {
+        Self::resolve_repo_from(project, repo, None)
+    }
+
+    /// Resolve paths against a remote local client's working directory when
+    /// supplied; direct CLI and stdio callers retain process-relative paths.
+    pub fn resolve_repo_from(
+        project: Option<&Project>,
+        repo: Option<&str>,
+        cwd: Option<&Path>,
+    ) -> Result<PathBuf> {
         let raw = match repo {
-            None => env::current_dir()?,
+            None => match cwd {
+                Some(dir) => dir.to_path_buf(),
+                None => env::current_dir()?,
+            },
             Some(r) => match project.and_then(|p| p.repos.iter().find(|e| e.alias == r)) {
                 Some(entry) => PathBuf::from(&entry.path),
-                None => PathBuf::from(r),
+                None => match cwd {
+                    Some(dir) => dir.join(r),
+                    None => PathBuf::from(r),
+                },
             },
         };
         fs::canonicalize(&raw)

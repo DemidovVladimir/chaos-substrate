@@ -1,7 +1,7 @@
 //! Opt-in, owner-only local transport for shared MCP services.
 use super::{cli::Services, mcp};
 use anyhow::{bail, ensure, Context, Result};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, BufRead, BufReader, Write},
@@ -152,23 +152,67 @@ impl Drop for ServerSocket {
     }
 }
 
+// An optional initial notification carries the local proxy's working directory.
+// Older hosts ignore unknown notifications, and older proxies still use the
+// host's original default. There is no new public MCP tool or network listener.
+const CLIENT_CONTEXT: &str = "notifications/chaos/client_context";
+
+struct ClientRunner<'a> {
+    services: &'a Services,
+    cwd: Option<PathBuf>,
+}
+
+#[async_trait::async_trait]
+impl mcp::ToolRunner for ClientRunner<'_> {
+    async fn call(&self, name: &str, args: Value) -> Result<Value> {
+        let bare = name.strip_prefix("chaos_").unwrap_or(name);
+        self.services
+            .call_tool_from(bare, &args, self.cwd.as_deref())
+            .await
+    }
+}
+
 async fn client(services: &Services, stream: UnixStream) -> Result<()> {
     let (read, mut write) = stream.into_split();
     let mut reader = AsyncBufReader::new(read);
     let mut line = Vec::new();
+    let mut runner = ClientRunner {
+        services,
+        cwd: None,
+    };
+    let mut first = true;
     while reader.read_until(b'\n', &mut line).await? != 0 {
         while matches!(line.last(), Some(b'\r' | b'\n')) {
             line.pop();
         }
         if !line.is_empty() {
-            let response = match serde_json::from_slice(&line) {
-                Ok(request) => mcp::handle(services, &request).await,
+            let response = match serde_json::from_slice::<Value>(&line) {
+                Ok(request)
+                    if first
+                        && request.get("method").and_then(Value::as_str)
+                            == Some(CLIENT_CONTEXT)
+                        && request.get("id").is_none() =>
+                {
+                    let cwd = request
+                        .pointer("/params/cwd")
+                        .and_then(Value::as_str)
+                        .context("shared MCP client omitted its working directory")?;
+                    let cwd = Path::new(cwd);
+                    ensure!(
+                        cwd.is_absolute() && cwd.is_dir(),
+                        "invalid shared MCP client working directory"
+                    );
+                    runner.cwd = Some(cwd.canonicalize()?);
+                    None
+                }
+                Ok(request) => mcp::handle(&runner, &request).await,
                 Err(error) => Some(mcp::json_error(
                     Value::Null,
                     -32700,
                     &format!("parse error: {error}"),
                 )),
             };
+            first = false;
             if let Some(response) = response {
                 write.write_all(&serde_json::to_vec(&response)?).await?;
                 write.write_all(b"\n").await?;
@@ -222,6 +266,13 @@ pub async fn proxy(path: &Path) -> Result<()> {
     let stream = stream.into_std()?;
     stream.set_nonblocking(false)?;
     let mut writer = stream.try_clone()?;
+    let cwd = std::env::current_dir()?;
+    let cwd = cwd
+        .to_str()
+        .context("shared MCP working directory must be UTF-8")?;
+    let context = json!({"jsonrpc":"2.0", "method":CLIENT_CONTEXT, "params":{"cwd":cwd}});
+    writeln!(writer, "{context}")?;
+    writer.flush()?;
     let input_eof = Arc::new(AtomicBool::new(false));
     let flag = input_eof.clone();
     let input = thread::spawn(move || -> io::Result<()> {

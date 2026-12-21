@@ -282,8 +282,8 @@ impl Services {
         }
     }
 
-    fn resolve_root(&self, repo: Option<&str>) -> Result<PathBuf> {
-        Project::resolve_repo(self.project.as_ref(), repo)
+    fn resolve_root(&self, repo: Option<&str>, cwd: Option<&Path>) -> Result<PathBuf> {
+        Project::resolve_repo_from(self.project.as_ref(), repo, cwd)
     }
 
     async fn indexed_repo(
@@ -306,6 +306,15 @@ impl Services {
     /// Dispatch a tool by bare name with JSON arguments
     /// (the MCP `tools/call` shape; the CLI builds the same arguments).
     pub async fn call_tool(&self, name: &str, args: &Value) -> Result<Value> {
+        self.call_tool_from(name, args, None).await
+    }
+
+    pub(super) async fn call_tool_from(
+        &self,
+        name: &str,
+        args: &Value,
+        cwd: Option<&Path>,
+    ) -> Result<Value> {
         anyhow::ensure!(
             TOOL_NAMES.contains(&name),
             "unknown tool `{name}` (expected one of {})",
@@ -328,7 +337,7 @@ impl Services {
                 pending.is_empty(),
                 "the database schema is older than this binary (migrations {pending:?} not applied); run `chaos migrate`"
             );
-            return self.run_tool(postgres, name, args).await;
+            return self.run_tool(postgres, name, args, cwd).await;
         }
 
         let path = self.config.storage.relate_path()?;
@@ -339,7 +348,7 @@ impl Services {
                 .unwrap_or(false);
         if dry_run && !path.exists() {
             let store = RelateStore::open(Path::new(":memory:"), true)?;
-            return self.run_tool(&store, name, args).await;
+            return self.run_tool(&store, name, args, cwd).await;
         }
         // A current incremental operation can use the immutable published
         // generation while another writer stages work. Stale results recheck
@@ -348,7 +357,7 @@ impl Services {
             && (name == "add"
                 || (name == "reindex" && args.get("force").and_then(Value::as_bool) != Some(true)))
         {
-            let root = self.resolve_root(args.get("repo").and_then(Value::as_str))?;
+            let root = self.resolve_root(args.get("repo").and_then(Value::as_str), cwd)?;
             let store = self.code_snapshot(path)?;
             let opts = self.index_options_for(&root);
             let deps = self.index_deps(store.as_ref());
@@ -380,21 +389,27 @@ impl Services {
                 None => (None, None),
             };
             let stage = StagedCode::open(path, false)?;
-            let report = self.run_tool(stage.store(), name, args).await?;
+            let report = self.run_tool(stage.store(), name, args, cwd).await?;
             if report.get("skipped").and_then(Value::as_bool) != Some(true) {
                 stage.publish()?;
             }
             return Ok(report);
         }
         let store = self.code_snapshot(path)?;
-        self.run_tool(store.as_ref(), name, args).await
+        self.run_tool(store.as_ref(), name, args, cwd).await
     }
 
-    async fn run_tool(&self, store: &dyn CodeStore, name: &str, args: &Value) -> Result<Value> {
+    async fn run_tool(
+        &self,
+        store: &dyn CodeStore,
+        name: &str,
+        args: &Value,
+        cwd: Option<&Path>,
+    ) -> Result<Value> {
         let repo_arg = args.get("repo").and_then(Value::as_str);
         match name {
             "index" => {
-                let root = self.resolve_root(repo_arg)?;
+                let root = self.resolve_root(repo_arg, cwd)?;
                 let mut opts = self.index_options_for(&root);
                 opts.dry_run = args
                     .get("dry_run")
@@ -404,7 +419,7 @@ impl Services {
                 Ok(serde_json::to_value(report)?)
             }
             "reindex" => {
-                let root = self.resolve_root(repo_arg)?;
+                let root = self.resolve_root(repo_arg, cwd)?;
                 let mut opts = self.index_options_for(&root);
                 opts.force = args.get("force").and_then(Value::as_bool).unwrap_or(false);
                 let report =
@@ -412,7 +427,7 @@ impl Services {
                 Ok(serde_json::to_value(report)?)
             }
             "add" => {
-                let root = self.resolve_root(repo_arg)?;
+                let root = self.resolve_root(repo_arg, cwd)?;
                 let since = args
                     .get("since")
                     .and_then(Value::as_str)
@@ -454,11 +469,11 @@ impl Services {
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
                 if all_repos || !only.is_empty() {
-                    let (project, project_dir) = self.project_arg(args)?;
+                    let (project, project_dir) = self.project_arg(args, cwd)?;
                     if all_repos && project.is_none() {
                         bail!("`all_repos` needs a project: no chaos.toml found (pass `project`)");
                     }
-                    let members = select_members(project.as_ref(), &only)?;
+                    let members = select_members(project.as_ref(), &only, cwd)?;
                     let mut selected = Vec::with_capacity(members.len());
                     for (alias, root) in members {
                         let repo = self.indexed_repo(store, &root).await?;
@@ -475,7 +490,7 @@ impl Services {
                     .await?;
                     return Ok(serde_json::to_value(answer)?);
                 }
-                let root = self.resolve_root(repo_arg)?;
+                let root = self.resolve_root(repo_arg, cwd)?;
                 let repo = self.indexed_repo(store, &root).await?;
                 let answer = application::feature::feature(deps, &repo, &root, req).await?;
                 Ok(serde_json::to_value(answer)?)
@@ -487,12 +502,17 @@ impl Services {
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
                 if all_repos || !only.is_empty() {
-                    let report = self.compose_project(store, args, &only, all_repos).await?;
+                    let report = self
+                        .compose_project(store, args, &only, all_repos, cwd)
+                        .await?;
                     return Ok(serde_json::to_value(report)?);
                 }
-                let root = self.resolve_root(repo_arg)?;
+                let root = self.resolve_root(repo_arg, cwd)?;
                 let repo = self.indexed_repo(store, &root).await?;
-                let out = args.get("out").and_then(Value::as_str).map(PathBuf::from);
+                let out = args
+                    .get("out")
+                    .and_then(Value::as_str)
+                    .map(|out| client_path(out, cwd));
                 let limit = args
                     .get("limit")
                     .and_then(Value::as_u64)
@@ -512,9 +532,9 @@ impl Services {
                     .and_then(Value::as_f64)
                     .unwrap_or(0.5) as f32;
                 let only = string_list(args, "repos");
-                let (project, project_dir) = self.project_arg(args)?;
+                let (project, project_dir) = self.project_arg(args, cwd)?;
                 let report = self
-                    .correlations(store, project, project_dir, &only, min_confidence)
+                    .correlations(store, project, project_dir, &only, min_confidence, cwd)
                     .await?;
                 Ok(serde_json::to_value(report)?)
             }
@@ -533,6 +553,7 @@ impl Services {
         args: &Value,
         only: &[String],
         all_repos: bool,
+        cwd: Option<&Path>,
     ) -> Result<application::project_compose::ProjectComposeReport> {
         if args.get("out").is_some_and(|o| !o.is_null()) {
             bail!("`out` applies to one repository; across repos each site goes to <repo>/docs/features_memory/site and the hub to <project>/docs/features_memory");
@@ -541,11 +562,11 @@ impl Services {
             .get("limit")
             .and_then(Value::as_u64)
             .map(|l| l as usize);
-        let (project, project_dir) = self.project_arg(args)?;
+        let (project, project_dir) = self.project_arg(args, cwd)?;
         if all_repos && project.is_none() {
             bail!("`all_repos` needs a project: no chaos.toml found (pass `project`)");
         }
-        let selected = select_members(project.as_ref(), only)?;
+        let selected = select_members(project.as_ref(), only, cwd)?;
         let mut members = Vec::with_capacity(selected.len());
         for (alias, root) in &selected {
             let repo = self.indexed_repo(store, root).await?;
@@ -564,7 +585,7 @@ impl Services {
             });
         }
         let correlations = self
-            .correlations(store, project.clone(), project_dir.clone(), only, 0.5)
+            .correlations(store, project.clone(), project_dir.clone(), only, 0.5, cwd)
             .await?;
         let out_dir = features_dir(project_dir.as_deref(), &selected[0].1);
         let questions = question_pages(&self.pages, &out_dir);
@@ -589,9 +610,13 @@ impl Services {
     }
 
     /// The project named by the `project` argument, else the one resolved at startup.
-    fn project_arg(&self, args: &Value) -> Result<(Option<Project>, Option<PathBuf>)> {
+    fn project_arg(
+        &self,
+        args: &Value,
+        cwd: Option<&Path>,
+    ) -> Result<(Option<Project>, Option<PathBuf>)> {
         match args.get("project").and_then(Value::as_str) {
-            Some(p) => load_project(Some(Path::new(p))),
+            Some(p) => load_project(Some(&client_path(p, cwd))),
             None => Ok((self.project.clone(), self.project_dir.clone())),
         }
     }
@@ -603,8 +628,9 @@ impl Services {
         project_dir: Option<PathBuf>,
         only: &[String],
         min_confidence: f32,
+        cwd: Option<&Path>,
     ) -> Result<application::correlations::CorrelationReport> {
-        let members = select_members(project.as_ref(), only)?;
+        let members = select_members(project.as_ref(), only, cwd)?;
         let mut repos = Vec::new();
         let mut manifests = Vec::new();
         let mut unindexed = Vec::new();
@@ -682,9 +708,20 @@ fn features_dir(project_dir: Option<&Path>, first_root: &Path) -> PathBuf {
         .join(application::feature::FEATURES_DIR)
 }
 
+fn client_path(path: &str, cwd: Option<&Path>) -> PathBuf {
+    match cwd {
+        Some(dir) => dir.join(path),
+        None => PathBuf::from(path),
+    }
+}
+
 /// Members of a multi-repo call: the project's repos (filtered by `only`,
 /// aliases or paths), or — without a chaos.toml — `only` (or the cwd) as paths.
-fn select_members(project: Option<&Project>, only: &[String]) -> Result<Vec<(String, PathBuf)>> {
+fn select_members(
+    project: Option<&Project>,
+    only: &[String],
+    cwd: Option<&Path>,
+) -> Result<Vec<(String, PathBuf)>> {
     let mut members: Vec<(String, PathBuf)> = Vec::new();
     match project {
         Some(p) => {
@@ -701,7 +738,7 @@ fn select_members(project: Option<&Project>, only: &[String]) -> Result<Vec<(Str
                 if !members.iter().any(|(a, _)| a == o)
                     && p.repos.iter().all(|e| Path::new(o) != Path::new(&e.path))
                 {
-                    let root = Project::resolve_repo(Some(p), Some(o))?;
+                    let root = Project::resolve_repo_from(Some(p), Some(o), cwd)?;
                     let alias = root
                         .file_name()
                         .map(|n| n.to_string_lossy().into_owned())
@@ -717,7 +754,7 @@ fn select_members(project: Option<&Project>, only: &[String]) -> Result<Vec<(Str
                 only.iter().map(|s| Some(s.as_str())).collect()
             };
             for t in targets {
-                let root = Project::resolve_repo(None, t)?;
+                let root = Project::resolve_repo_from(None, t, cwd)?;
                 let alias = root
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
@@ -1310,7 +1347,7 @@ async fn run_command(cli: Cli) -> Result<()> {
             let (project, _) = load_project(project_path)?;
             let members = if all_repos {
                 anyhow::ensure!(project.is_some(), "--all-repos requires a project");
-                select_members(project.as_ref(), &[])?
+                select_members(project.as_ref(), &[], None)?
             } else {
                 let root = Project::resolve_repo(project.as_ref(), cli.repo.as_deref())?;
                 let alias = project
