@@ -1626,6 +1626,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn mixed_length_inputs_group_context_rejections_without_losing_vectors() {
+        let store = FakeStore::default();
+        let repo_id = Uuid::new_v4();
+        let mut short_ids = Vec::new();
+        let mut missing = Vec::new();
+        for n in 0..EMBED_BATCH {
+            let small = chunk(repo_id, &format!("small{n}.rs"));
+            short_ids.push(small.id);
+            missing.push(small);
+            let mut large = chunk(repo_id, &format!("large{n}.rs"));
+            large.kind = crate::domain::model::ChunkKind::Unit;
+            large.line_start = Some(1);
+            large.line_end = Some(2);
+            large.body = format!("{}\n{}", "a".repeat(100), "b".repeat(100));
+            large.content_hash = crate::domain::chunking::content_hash(&large.header, &large.body);
+            missing.push(large);
+        }
+        *store.missing.lock().unwrap() = missing;
+        let emb = FakeEmbedder {
+            max_input_bytes: Some(180),
+            ..Default::default()
+        };
+        let done = embed_missing(
+            deps(
+                &store,
+                &FakeCommunities::default(),
+                &emb,
+                &FakeExtractor,
+                &FakeVcs::default(),
+            ),
+            repo_id,
+            &mut Vec::new(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(done.count, EMBED_BATCH * 3);
+        assert_eq!(done.added_chunks, EMBED_BATCH);
+        let saved = store.saved_embeddings.lock().unwrap();
+        assert_eq!(saved.len(), EMBED_BATCH * 3);
+        assert!(short_ids
+            .iter()
+            .all(|id| saved.iter().any(|(saved_id, _)| id == saved_id)));
+        let requests = emb.calls.lock().unwrap();
+        assert!(
+            requests.len() <= EMBED_BATCH * 4,
+            "{} requests for mixed input lengths",
+            requests.len()
+        );
+    }
+
+    #[tokio::test]
     async fn unsplittable_context_rejection_never_stamps_or_saves_partial_vectors() {
         let dir = tmp_repo();
         let store = FakeStore::default();
