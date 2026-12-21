@@ -25,6 +25,8 @@ pub enum ClaimError {
     DuplicateEvidence,
     ReviewMismatch,
     MissingReviewer,
+    InvalidTarget,
+    CaptureReviewRequired,
 }
 
 // Remove literal Markdown bold markers while retaining original byte offsets.
@@ -117,6 +119,8 @@ struct VerifiedCandidate {
     source_sha256: String,
     claim: Option<String>,
     evidence: Vec<SourceSpan>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    target: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -144,6 +148,14 @@ fn within_budget(text: &str, chars: usize, words: usize) -> bool {
 pub fn prepare_claim(
     source: &ClaimSource,
     proposal: &ClaimProposal,
+) -> Result<PreparedClaim, ClaimError> {
+    prepare(source, proposal, None)
+}
+
+fn prepare(
+    source: &ClaimSource,
+    proposal: &ClaimProposal,
+    target: Option<String>,
 ) -> Result<PreparedClaim, ClaimError> {
     if source.source_id.trim().is_empty() || source.revision.trim().is_empty() {
         return Err(ClaimError::InvalidSource);
@@ -203,6 +215,7 @@ pub fn prepare_claim(
         source_sha256,
         claim: proposal.claim.clone(),
         evidence,
+        target,
     };
     let candidate_sha256 =
         sha256_hex(&serde_json::to_string(&candidate).map_err(|_| ClaimError::InvalidSource)?);
@@ -257,17 +270,43 @@ pub struct CaptureDecision {
 pub fn prepare_capture(
     source: &ClaimSource,
     proposal: &ClaimProposal,
-    _target: &str,
+    target: &str,
 ) -> Result<PreparedClaim, ClaimError> {
-    prepare_claim(source, proposal)
+    if target.trim().is_empty() {
+        return Err(ClaimError::InvalidTarget);
+    }
+    prepare(source, proposal, Some(target.to_owned()))
 }
 
+/// A durable fact needs both evidence support and a separate capture decision
+/// bound to the exact source, proposed claim and requested value. A null claim
+/// can correctly skip a transient answer even when the answer exists in source.
 pub fn review_capture(
     prepared: &PreparedClaim,
     entailment: &ReviewDecision,
-    _capture: &CaptureDecision,
+    capture: &CaptureDecision,
 ) -> Result<Disposition, ClaimError> {
-    review_claim(prepared, entailment)
+    if prepared.candidate.target.is_none() {
+        return Err(ClaimError::InvalidTarget);
+    }
+    validate_review(prepared, &entailment.candidate_sha256, &entailment.reviewer)?;
+    validate_review(prepared, &capture.candidate_sha256, &capture.reviewer)?;
+    Ok(
+        match (
+            prepared.candidate.claim.is_some(),
+            entailment.verdict,
+            capture.verdict,
+        ) {
+            (true, ReviewVerdict::Supported, CaptureVerdict::Durable) => Disposition::ReviewReady,
+            (false, ReviewVerdict::CorrectAbstention, CaptureVerdict::MissingValue)
+            | (
+                false,
+                ReviewVerdict::CorrectAbstention | ReviewVerdict::MissedAnswer,
+                CaptureVerdict::Transient,
+            ) => Disposition::Abstained,
+            _ => Disposition::Rejected,
+        },
+    )
 }
 
 /// A second review must identify the exact verified candidate and complete
@@ -276,12 +315,10 @@ pub fn review_claim(
     prepared: &PreparedClaim,
     decision: &ReviewDecision,
 ) -> Result<Disposition, ClaimError> {
-    if decision.candidate_sha256 != prepared.candidate_sha256 {
-        return Err(ClaimError::ReviewMismatch);
+    if prepared.candidate.target.is_some() {
+        return Err(ClaimError::CaptureReviewRequired);
     }
-    if decision.reviewer.trim().is_empty() {
-        return Err(ClaimError::MissingReviewer);
-    }
+    validate_review(prepared, &decision.candidate_sha256, &decision.reviewer)?;
     Ok(
         match (prepared.candidate.claim.is_some(), decision.verdict) {
             (true, ReviewVerdict::Supported) => Disposition::ReviewReady,
@@ -289,6 +326,20 @@ pub fn review_claim(
             _ => Disposition::Rejected,
         },
     )
+}
+
+fn validate_review(
+    prepared: &PreparedClaim,
+    candidate_sha256: &str,
+    reviewer: &str,
+) -> Result<(), ClaimError> {
+    if candidate_sha256 != prepared.candidate_sha256 {
+        return Err(ClaimError::ReviewMismatch);
+    }
+    if reviewer.trim().is_empty() {
+        return Err(ClaimError::MissingReviewer);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -502,6 +553,98 @@ mod tests {
         assert_eq!(
             review_capture(&current, &entailment, &capture),
             Err(ClaimError::ReviewMismatch)
+        );
+    }
+
+    #[test]
+    fn targeted_candidates_require_both_bound_reviews() {
+        let doc = source();
+        let claim = proposal();
+        let prepared = prepare_capture(&doc, &claim, "Cedar's approved item limit").unwrap();
+        let mut entailment = ReviewDecision {
+            candidate_sha256: prepared.candidate_sha256().into(),
+            reviewer: "Entailment reviewer".into(),
+            verdict: ReviewVerdict::Supported,
+        };
+        let mut capture = CaptureDecision {
+            candidate_sha256: prepared.candidate_sha256().into(),
+            reviewer: "Capture reviewer".into(),
+            verdict: CaptureVerdict::Durable,
+        };
+        assert_eq!(
+            review_capture(&prepared, &entailment, &capture),
+            Ok(Disposition::ReviewReady)
+        );
+        assert_eq!(
+            review_claim(&prepared, &entailment),
+            Err(ClaimError::CaptureReviewRequired)
+        );
+        entailment.verdict = ReviewVerdict::Partial;
+        assert_eq!(
+            review_capture(&prepared, &entailment, &capture),
+            Ok(Disposition::Rejected)
+        );
+        entailment.verdict = ReviewVerdict::Supported;
+        capture.reviewer.clear();
+        assert_eq!(
+            review_capture(&prepared, &entailment, &capture),
+            Err(ClaimError::MissingReviewer)
+        );
+        capture.reviewer = "Capture reviewer".into();
+        capture.candidate_sha256 = "different".into();
+        assert_eq!(
+            review_capture(&prepared, &entailment, &capture),
+            Err(ClaimError::ReviewMismatch)
+        );
+        let unscoped = prepare_claim(&doc, &claim).unwrap();
+        assert_eq!(
+            review_capture(&unscoped, &entailment, &capture),
+            Err(ClaimError::InvalidTarget)
+        );
+        assert_eq!(
+            prepare_capture(&doc, &claim, " ").unwrap_err(),
+            ClaimError::InvalidTarget
+        );
+        assert!(serde_json::to_value(unscoped)
+            .unwrap()
+            .get("target")
+            .is_none());
+    }
+
+    #[test]
+    fn a_transient_answer_can_be_a_correct_capture_abstention() {
+        let prepared = prepare_capture(
+            &source(),
+            &ClaimProposal {
+                claim: None,
+                evidence: vec![],
+            },
+            "Today's progress",
+        )
+        .unwrap();
+        let entailment = ReviewDecision {
+            candidate_sha256: prepared.candidate_sha256().into(),
+            reviewer: "Entailment reviewer".into(),
+            verdict: ReviewVerdict::MissedAnswer,
+        };
+        let mut capture = CaptureDecision {
+            candidate_sha256: prepared.candidate_sha256().into(),
+            reviewer: "Capture reviewer".into(),
+            verdict: CaptureVerdict::Transient,
+        };
+        assert_eq!(
+            review_capture(&prepared, &entailment, &capture),
+            Ok(Disposition::Abstained)
+        );
+        capture.verdict = CaptureVerdict::MissingValue;
+        assert_eq!(
+            review_capture(&prepared, &entailment, &capture),
+            Ok(Disposition::Rejected)
+        );
+        capture.verdict = CaptureVerdict::Durable;
+        assert_eq!(
+            review_capture(&prepared, &entailment, &capture),
+            Ok(Disposition::Rejected)
         );
     }
 }

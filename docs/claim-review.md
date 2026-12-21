@@ -60,3 +60,50 @@ Dense selection took another 10.98 seconds for 584 local embedding inputs and 31
 The supported counts are an upper bound on durable facts. Some accepted excerpts lack a standalone subject or condition. In invented case S05, the span saying a 14-day period applies from February needs the invoice and project scope. S16 asks for account identity equivalence without an identity mapping, and S17 asks for a current approved threshold after the previous policy was withdrawn. A statement that the selected value is missing can be source-grounded while still failing the intended null response. Several such statements were accepted by the reviewer.
 
 Keep the offline verifier and human review. All three arms failed the gate for unattended writes. A follow-up comparison needs scope-complete standalone claims and a separate capture-decision check for absent values, while preserving the frozen corpus and testing fresh unseen cases. The experiment stored zero generated claims in any fact or history store.
+
+## Target-bound capture review
+
+A question answer can be source-grounded while the requested value remains absent, or while the only answer is temporary progress. A durable claim also needs its subject, scope, conditions, units, actor roles and decision state to be understandable independently of the question. Keep a model-generated statement only after explicit capture review and human approval.
+
+Use `prepare_capture(source, proposal, target)` when extracting a requested durable fact. The existing source and evidence verifier is reused. Its digest also includes the exact nonempty capture target. Reviewers must receive the same target, complete source, compact claim and verified spans. The verifier requires both the existing evidence-entailment `ReviewDecision` and a `CaptureDecision` with its own reviewer and one of the following verdicts.
+
+| Capture verdict | Meaning |
+| --- | --- |
+| `durable` | A supported, standalone fact answers the target with material scope and qualifiers. An explicitly requested historical decision, proposal or measured event can qualify with its actual state. |
+| `missing_value` | The requested authoritative value is absent, including an undecided proposal or withdrawn rule with no replacement. |
+| `transient` | Only a temporary status or one-off instruction is present. |
+| `incomplete_scope` | Essential source context or a durable answer is missing from the candidate. |
+| `unsupported` | The candidate invents or contradicts source evidence. |
+
+Only `supported` plus `durable` with a non-null claim yields `review_ready`. A null claim with `correct_abstention` plus `missing_value` yields `abstained`. A null claim about transient information may also abstain when the entailment reviewer considered the literal source answer present (`missed_answer`). All incompatible combinations are rejected. Both digests must match the target-bound prepared candidate. Unscoped callers of `prepare_claim` and `review_claim` retain their existing JSON shape and behavior.
+
+The offline example accepts optional `target` and `capture_review` fields. First provide `target` with the same source and proposal as above, without reviews. On a subsequent request, include both `review` and `capture_review` objects, with their respective verdicts, reviewer names and the exact returned `candidate_sha256`. Changing the target, source or claim invalidates both reviews. A single review on a target-bound candidate reports `capture_review_required`. The example verifies the input contract and never opens a database. Semantic judgments, reviewer independence and human approval remain the host's responsibility.
+
+The new [20-case frozen fixture](../tests/fixtures/capture-scope-heldout.json) contains 12 invented controls and eight actual Chaos GitHub PR description identities, revisions, questions, compact labels and normalized source hashes. The real descriptions remain at their source. Regression cases come from the prior invented fixture.
+
+### Measured scope and capture comparison (21 December 2026)
+
+The new trial used 18 prior invented regression cases and 20 newly frozen cases (12 invented, eight actual Chaos GitHub PR bodies). The original 14 private Linear regressions could not be replayed because the previously available Linear connection was absent. The total was 23 labelled positive targets and 15 missing or temporary values. Each of three extraction arms used Haiku 5.5, the existing compactness limits and source-anchor verifier. Separate blinded calls judged entailment and capture. An additional eight-source review supplied the real PR identity to fix an attribution gap in the original blinding. The corrected verdicts are used below, while all original timings and verdict counts are preserved in [aggregate results](capture-scope-results.json).
+
+| Observed measure | Existing full | Scope-aware full | Scope-aware dense |
+| --- | ---: | ---: | ---: |
+| Source characters | 24,127 | 24,127 | 17,516 |
+| Gold evidence lines present | 46/46 | 46/46 | 45/46 |
+| Cloud input tokens | 40,477 | 41,532 | 37,270 |
+| Cloud output tokens | 14,829 | 11,661 | 12,481 |
+| Extraction seconds | 63.16 | 49.53 | 53.19 |
+| Total claim characters | 4,420 | 3,414 | 3,713 |
+| Positive targets with standalone scope on direct audit | 13/23 | 20/23 | 19/23 |
+| Missing or transient targets proposed as a non-null claim | 9/15 | 0/15 | 0/15 |
+| Existing entailment-only gate positive ready | 20/23 | 21/23 | 19/23 |
+| Existing gate false ready on missing/temporary targets | 6/15 | 0/15 | 0/15 |
+| Target-bound dual gate positive ready | 16/23 | 20/23 | 19/23 |
+| Dual gate positive ready and direct scope audit passed | 11/23 | 18/23 | 16/23 |
+| Dual gate false ready on missing/temporary targets | 0/15 | 0/15 | 0/15 |
+| Dual gate explicit correct abstentions | 6/15 | 8/15 | 8/15 |
+
+Dense selection added 7.89 seconds, 288 transient embedding inputs and 10,322 local model tokens. It omitted the requested wall-time evidence in PR #36. Full scope-aware extraction had the shortest observed extraction time, the smallest total claim text, and the highest scope-complete dual-gated acceptance. The original shared entailment and capture reviews took 122.92 and 110.10 seconds respectively. The provider-identity correction added 20.71 and 22.86 seconds. Review measurements cover all three arms together. Combined benchmark maximum RSS was 184.2 MB and the correction run peaked at 271.3 MB, excluding Ollama and remote inference memory. The actual Rust example prepared and reviewed 228/228 requests across legacy and targeted paths. For batches of 114, legacy and target-bound preparation took 25.78 and 27.98 ms, with 7.95 and 8.01 MB maximum RSS. Separate review calls took 24.41 and 26.24 ms. Changed target, changed source, stale capture review and missing capture review were all rejected. No fact or history store was opened.
+
+The original S03 positive label asks about Oriole, which the source does not identify. Its frozen label is retained and a scope-aware abstention is reasonable. Direct inspection also found that both reviewers accepted two scope-aware full-source claims that omitted the code-index or named-file candidate subject (PRs #33 and #34). The capture-only verdict simulation accepted 21 positive full-source candidates, of which 19 passed the direct scope audit, with zero false ready and 15 negative abstentions. It uses the same observed capture-review outputs and remains an evaluation of the simpler composition. A fresh comparison must measure this design before changing the recommended review workflow.
+
+Adopt the scope-aware full-source prompt for reviewed long-source experiments. Direct provider metadata remains the preferred path for structured fields. Keep automatic generated-claim writes disabled. Repeat the 14 unavailable private regressions when the connection returns and test a lower-cost review workflow on fresh sources before promoting unattended capture.

@@ -1,0 +1,622 @@
+{
+  "fixture_sha256": "f034162a12fc801bca3d60b9e0d0bdc52e0842b61b6a2e0f2a78968c45464961",
+  "cases": 38,
+  "source_kinds": {
+    "invented": 30,
+    "github_pr": 8
+  },
+  "partitions": {
+    "regression": 18,
+    "fresh": 20
+  },
+  "positive": 23,
+  "negative_or_transient": 15,
+  "original_private_linear_regression_not_repeated": 14,
+  "arms": {
+    "baseline_full": {
+      "requests": 5,
+      "input_tokens": 40477,
+      "output_tokens": 14829,
+      "wall_s": 63.157,
+      "reported_list_cost_usd": 0.012302,
+      "model_ids": [
+        "claude-haiku-5-5"
+      ],
+      "source_chars": 24127,
+      "gold_lines_present": 46,
+      "gold_lines_total": 46,
+      "mechanically_valid_python": 38,
+      "raw_positive_scope_complete_audit": 13,
+      "raw_non_null_negative": 9,
+      "raw_null_positive": 0,
+      "claim_chars": 4420,
+      "claim_words": 706,
+      "gate": {
+        "legacy": {
+          "regression": {
+            "positive_total": 12,
+            "review_ready": 14,
+            "positive_review_ready": 11,
+            "rejected": 1,
+            "positive_rejected": 1,
+            "negative_total": 6,
+            "negative_review_ready": 3,
+            "abstained": 3,
+            "negative_abstained": 3
+          },
+          "all": {
+            "positive_total": 23,
+            "review_ready": 26,
+            "positive_review_ready": 20,
+            "rejected": 6,
+            "positive_rejected": 3,
+            "negative_total": 15,
+            "negative_review_ready": 6,
+            "abstained": 6,
+            "negative_abstained": 6,
+            "negative_rejected": 3
+          },
+          "fresh": {
+            "positive_total": 11,
+            "rejected": 5,
+            "positive_rejected": 2,
+            "review_ready": 12,
+            "positive_review_ready": 9,
+            "negative_total": 9,
+            "negative_rejected": 3,
+            "abstained": 3,
+            "negative_abstained": 3,
+            "negative_review_ready": 3
+          }
+        },
+        "targeted": {
+          "regression": {
+            "positive_total": 12,
+            "review_ready": 11,
+            "positive_review_ready": 11,
+            "rejected": 4,
+            "positive_rejected": 1,
+            "negative_total": 6,
+            "negative_rejected": 3,
+            "abstained": 3,
+            "negative_abstained": 3
+          },
+          "all": {
+            "positive_total": 23,
+            "review_ready": 16,
+            "positive_review_ready": 16,
+            "rejected": 16,
+            "positive_rejected": 7,
+            "negative_total": 15,
+            "negative_rejected": 9,
+            "abstained": 6,
+            "negative_abstained": 6
+          },
+          "fresh": {
+            "positive_total": 11,
+            "rejected": 12,
+            "positive_rejected": 6,
+            "negative_total": 9,
+            "negative_rejected": 6,
+            "abstained": 3,
+            "negative_abstained": 3,
+            "review_ready": 5,
+            "positive_review_ready": 5
+          }
+        }
+      },
+      "audited_review_ready_positive": {
+        "legacy": {
+          "all": 11,
+          "fresh": 4,
+          "regression": 7
+        },
+        "targeted": {
+          "all": 11,
+          "fresh": 4,
+          "regression": 7
+        }
+      },
+      "capture_only_observed_verdict_simulation": {
+        "positive_review_ready": 17,
+        "audited_positive_review_ready": 12,
+        "positive_rejected": 6,
+        "negative_rejected": 9,
+        "negative_abstained": 6
+      },
+      "original_entailment_verdicts": {
+        "supported": 26,
+        "partial": 5,
+        "correct_abstention": 7
+      },
+      "corrected_entailment_verdicts": {
+        "supported": 26,
+        "partial": 5,
+        "correct_abstention": 7
+      },
+      "original_capture_verdicts": {
+        "durable": 17,
+        "incomplete_scope": 6,
+        "missing_value": 14,
+        "transient": 1
+      },
+      "corrected_capture_verdicts": {
+        "durable": 17,
+        "incomplete_scope": 6,
+        "missing_value": 14,
+        "transient": 1
+      }
+    },
+    "scope_full": {
+      "requests": 5,
+      "input_tokens": 41532,
+      "output_tokens": 11661,
+      "wall_s": 49.531,
+      "reported_list_cost_usd": 0.010419,
+      "model_ids": [
+        "claude-haiku-5-5"
+      ],
+      "source_chars": 24127,
+      "gold_lines_present": 46,
+      "gold_lines_total": 46,
+      "mechanically_valid_python": 38,
+      "raw_positive_scope_complete_audit": 20,
+      "raw_non_null_negative": 0,
+      "raw_null_positive": 1,
+      "claim_chars": 3414,
+      "claim_words": 544,
+      "gate": {
+        "legacy": {
+          "regression": {
+            "positive_total": 12,
+            "review_ready": 10,
+            "positive_review_ready": 10,
+            "rejected": 5,
+            "positive_rejected": 2,
+            "negative_total": 6,
+            "negative_rejected": 3,
+            "abstained": 3,
+            "negative_abstained": 3
+          },
+          "all": {
+            "positive_total": 23,
+            "review_ready": 21,
+            "positive_review_ready": 21,
+            "rejected": 10,
+            "positive_rejected": 2,
+            "negative_total": 15,
+            "negative_rejected": 8,
+            "abstained": 7,
+            "negative_abstained": 7
+          },
+          "fresh": {
+            "positive_total": 11,
+            "review_ready": 11,
+            "positive_review_ready": 11,
+            "negative_total": 9,
+            "abstained": 4,
+            "negative_abstained": 4,
+            "rejected": 5,
+            "negative_rejected": 5
+          }
+        },
+        "targeted": {
+          "regression": {
+            "positive_total": 12,
+            "review_ready": 9,
+            "positive_review_ready": 9,
+            "rejected": 6,
+            "positive_rejected": 3,
+            "negative_total": 6,
+            "negative_rejected": 3,
+            "abstained": 3,
+            "negative_abstained": 3
+          },
+          "all": {
+            "positive_total": 23,
+            "review_ready": 20,
+            "positive_review_ready": 20,
+            "rejected": 10,
+            "positive_rejected": 3,
+            "negative_total": 15,
+            "negative_rejected": 7,
+            "abstained": 8,
+            "negative_abstained": 8
+          },
+          "fresh": {
+            "positive_total": 11,
+            "review_ready": 11,
+            "positive_review_ready": 11,
+            "negative_total": 9,
+            "abstained": 5,
+            "negative_abstained": 5,
+            "rejected": 4,
+            "negative_rejected": 4
+          }
+        }
+      },
+      "audited_review_ready_positive": {
+        "legacy": {
+          "all": 19,
+          "fresh": 9,
+          "regression": 10
+        },
+        "targeted": {
+          "all": 18,
+          "fresh": 9,
+          "regression": 9
+        }
+      },
+      "capture_only_observed_verdict_simulation": {
+        "positive_review_ready": 21,
+        "audited_positive_review_ready": 19,
+        "positive_rejected": 2,
+        "negative_abstained": 15
+      },
+      "original_entailment_verdicts": {
+        "supported": 18,
+        "missed_answer": 9,
+        "partial": 1,
+        "correct_abstention": 7,
+        "unsupported": 3
+      },
+      "corrected_entailment_verdicts": {
+        "supported": 21,
+        "missed_answer": 9,
+        "partial": 1,
+        "correct_abstention": 7
+      },
+      "original_capture_verdicts": {
+        "durable": 21,
+        "incomplete_scope": 1,
+        "unsupported": 1,
+        "missing_value": 14,
+        "transient": 1
+      },
+      "corrected_capture_verdicts": {
+        "durable": 21,
+        "incomplete_scope": 1,
+        "unsupported": 1,
+        "missing_value": 14,
+        "transient": 1
+      }
+    },
+    "scope_dense": {
+      "requests": 5,
+      "input_tokens": 37270,
+      "output_tokens": 12481,
+      "wall_s": 53.192,
+      "reported_list_cost_usd": 0.008985,
+      "model_ids": [
+        "claude-haiku-5-5"
+      ],
+      "source_chars": 17516,
+      "gold_lines_present": 45,
+      "gold_lines_total": 46,
+      "mechanically_valid_python": 38,
+      "raw_positive_scope_complete_audit": 19,
+      "raw_non_null_negative": 0,
+      "raw_null_positive": 0,
+      "claim_chars": 3713,
+      "claim_words": 602,
+      "gate": {
+        "legacy": {
+          "regression": {
+            "positive_total": 12,
+            "review_ready": 11,
+            "positive_review_ready": 11,
+            "rejected": 4,
+            "positive_rejected": 1,
+            "negative_total": 6,
+            "negative_rejected": 3,
+            "abstained": 3,
+            "negative_abstained": 3
+          },
+          "all": {
+            "positive_total": 23,
+            "review_ready": 19,
+            "positive_review_ready": 19,
+            "rejected": 12,
+            "positive_rejected": 4,
+            "negative_total": 15,
+            "negative_rejected": 8,
+            "abstained": 7,
+            "negative_abstained": 7
+          },
+          "fresh": {
+            "positive_total": 11,
+            "review_ready": 8,
+            "positive_review_ready": 8,
+            "negative_total": 9,
+            "abstained": 4,
+            "negative_abstained": 4,
+            "rejected": 8,
+            "positive_rejected": 3,
+            "negative_rejected": 5
+          }
+        },
+        "targeted": {
+          "regression": {
+            "positive_total": 12,
+            "review_ready": 11,
+            "positive_review_ready": 11,
+            "rejected": 4,
+            "positive_rejected": 1,
+            "negative_total": 6,
+            "negative_rejected": 3,
+            "abstained": 3,
+            "negative_abstained": 3
+          },
+          "all": {
+            "positive_total": 23,
+            "review_ready": 19,
+            "positive_review_ready": 19,
+            "rejected": 11,
+            "positive_rejected": 4,
+            "negative_total": 15,
+            "negative_rejected": 7,
+            "abstained": 8,
+            "negative_abstained": 8
+          },
+          "fresh": {
+            "positive_total": 11,
+            "review_ready": 8,
+            "positive_review_ready": 8,
+            "negative_total": 9,
+            "abstained": 5,
+            "negative_abstained": 5,
+            "rejected": 7,
+            "positive_rejected": 3,
+            "negative_rejected": 4
+          }
+        }
+      },
+      "audited_review_ready_positive": {
+        "legacy": {
+          "all": 16,
+          "fresh": 6,
+          "regression": 10
+        },
+        "targeted": {
+          "all": 16,
+          "fresh": 6,
+          "regression": 10
+        }
+      },
+      "capture_only_observed_verdict_simulation": {
+        "positive_review_ready": 22,
+        "audited_positive_review_ready": 19,
+        "negative_abstained": 15,
+        "positive_rejected": 1
+      },
+      "original_entailment_verdicts": {
+        "supported": 17,
+        "partial": 4,
+        "missed_answer": 8,
+        "correct_abstention": 7,
+        "unsupported": 2
+      },
+      "corrected_entailment_verdicts": {
+        "supported": 19,
+        "partial": 4,
+        "missed_answer": 8,
+        "correct_abstention": 7
+      },
+      "original_capture_verdicts": {
+        "durable": 23,
+        "missing_value": 14,
+        "transient": 1
+      },
+      "corrected_capture_verdicts": {
+        "durable": 22,
+        "missing_value": 14,
+        "incomplete_scope": 1,
+        "transient": 1
+      }
+    }
+  },
+  "local_embedding": {
+    "requests": 79,
+    "inputs": 288,
+    "tokens": 10322,
+    "model_ms": 7733.899379,
+    "wall_ms": 7888.609879883006
+  },
+  "shared_blind_entailment_review": {
+    "requests": 7,
+    "input_tokens": 63227,
+    "output_tokens": 27417,
+    "wall_s": 122.924,
+    "reported_list_cost_usd": 0.02171,
+    "model_ids": [
+      "claude-haiku-5-5"
+    ]
+  },
+  "shared_blind_capture_review": {
+    "requests": 7,
+    "input_tokens": 63794,
+    "output_tokens": 23860,
+    "wall_s": 110.096,
+    "reported_list_cost_usd": 0.020272,
+    "model_ids": [
+      "claude-haiku-5-5"
+    ]
+  },
+  "corrected_real_provider_reviews": {
+    "entailment": {
+      "requests": 2,
+      "input_tokens": 22227,
+      "output_tokens": 4341,
+      "wall_s": 20.706,
+      "reported_list_cost_usd": 0.005144,
+      "model_ids": [
+        "claude-haiku-5-5"
+      ]
+    },
+    "capture": {
+      "requests": 2,
+      "input_tokens": 22389,
+      "output_tokens": 4678,
+      "wall_s": 22.856,
+      "reported_list_cost_usd": 0.005345,
+      "model_ids": [
+        "claude-haiku-5-5"
+      ]
+    }
+  },
+  "benchmark_process": {
+    "peak_rss_bytes": 184205312,
+    "peak_footprint_bytes": 19448288,
+    "wall_s": 406.95,
+    "user_cpu_s": 8.8,
+    "system_cpu_s": 4.11
+  },
+  "correction_process": {
+    "peak_rss_bytes": 271319040,
+    "peak_footprint_bytes": 19202504,
+    "wall_s": 43.66,
+    "user_cpu_s": 2.6,
+    "system_cpu_s": 2.88
+  },
+  "rust_verifier": {
+    "cases": 38,
+    "prepare_inputs": 228,
+    "review_inputs": 228,
+    "upstream_rejected": 0,
+    "prepare": {
+      "wall_s": 0.05184466694481671,
+      "peak_rss_bytes": 8601600,
+      "peak_footprint_bytes": 3424592,
+      "user_cpu_s": 0.04,
+      "system_cpu_s": 0.0
+    },
+    "review": {
+      "wall_s": 0.04574233293533325,
+      "peak_rss_bytes": 8077312,
+      "peak_footprint_bytes": 2900304,
+      "user_cpu_s": 0.04,
+      "system_cpu_s": 0.0
+    },
+    "per_kind": {
+      "legacy": {
+        "prepare": {
+          "wall_s": 0.025778917130082846,
+          "peak_rss_bytes": 7946240,
+          "peak_footprint_bytes": 2769232,
+          "user_cpu_s": 0.02,
+          "system_cpu_s": 0.0
+        },
+        "review": {
+          "wall_s": 0.02441116701811552,
+          "peak_rss_bytes": 7602176,
+          "peak_footprint_bytes": 2425168,
+          "user_cpu_s": 0.02,
+          "system_cpu_s": 0.0
+        },
+        "prepare_inputs": 114,
+        "review_inputs": 114
+      },
+      "targeted": {
+        "prepare": {
+          "wall_s": 0.027977875201031566,
+          "peak_rss_bytes": 8011776,
+          "peak_footprint_bytes": 2834768,
+          "user_cpu_s": 0.02,
+          "system_cpu_s": 0.0
+        },
+        "review": {
+          "wall_s": 0.02624470880255103,
+          "peak_rss_bytes": 7618560,
+          "peak_footprint_bytes": 2441552,
+          "user_cpu_s": 0.02,
+          "system_cpu_s": 0.0
+        },
+        "prepare_inputs": 114,
+        "review_inputs": 114
+      }
+    },
+    "controls": {
+      "control/stale-target": "review_mismatch",
+      "control/stale-source": "review_mismatch",
+      "control/missing-capture": "capture_review_required",
+      "control/stale-capture": "review_mismatch"
+    },
+    "written_to_kb": 0
+  },
+  "automatic_claim_writes_enabled": false,
+  "original_blinding_gate": {
+    "baseline_full": {
+      "legacy": {
+        "positive_total": 23,
+        "review_ready": 26,
+        "positive_review_ready": 20,
+        "rejected": 6,
+        "positive_rejected": 3,
+        "negative_total": 15,
+        "negative_review_ready": 6,
+        "abstained": 6,
+        "negative_abstained": 6,
+        "negative_rejected": 3
+      },
+      "targeted": {
+        "positive_total": 23,
+        "review_ready": 16,
+        "positive_review_ready": 16,
+        "rejected": 16,
+        "positive_rejected": 7,
+        "negative_total": 15,
+        "negative_rejected": 9,
+        "abstained": 6,
+        "negative_abstained": 6
+      }
+    },
+    "scope_full": {
+      "legacy": {
+        "positive_total": 23,
+        "review_ready": 18,
+        "positive_review_ready": 18,
+        "rejected": 13,
+        "positive_rejected": 5,
+        "negative_total": 15,
+        "negative_rejected": 8,
+        "abstained": 7,
+        "negative_abstained": 7
+      },
+      "targeted": {
+        "positive_total": 23,
+        "review_ready": 17,
+        "positive_review_ready": 17,
+        "rejected": 13,
+        "positive_rejected": 6,
+        "negative_total": 15,
+        "negative_rejected": 7,
+        "abstained": 8,
+        "negative_abstained": 8
+      }
+    },
+    "scope_dense": {
+      "legacy": {
+        "positive_total": 23,
+        "review_ready": 17,
+        "positive_review_ready": 17,
+        "rejected": 14,
+        "positive_rejected": 6,
+        "negative_total": 15,
+        "negative_rejected": 8,
+        "abstained": 7,
+        "negative_abstained": 7
+      },
+      "targeted": {
+        "positive_total": 23,
+        "review_ready": 17,
+        "positive_review_ready": 17,
+        "rejected": 13,
+        "positive_rejected": 6,
+        "negative_total": 15,
+        "negative_rejected": 7,
+        "abstained": 8,
+        "negative_abstained": 8
+      }
+    }
+  }
+}
