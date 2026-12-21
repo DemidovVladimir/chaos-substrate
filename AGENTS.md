@@ -10,7 +10,7 @@ from the index — with code excerpts — instead of re-reading source.
 ## Hard rules
 
 - No mock, fake, or random embedding vectors; indexing fails when the embedder is down.
-- The current production index uses Postgres + pgvector. The Relate adapter is the staged replacement behind the same ports. Keep the current backend available during measured parity and client cutover. Persistent production stores are file- or database-backed.
+- Registered project code and history stores use Relate behind the same ports. PostgreSQL with pgvector remains available to legacy sessions and for rollback during cutover. Persistent production stores are file- or database-backed.
 - MCP is stdio, newline-delimited JSON-RPC 2.0. Runtime is Rust only; extraction is tree-sitter
   (ABI JSON via tree-sitter-json; Markdown via pulldown-cmark, transcripts via a line scanner).
 - On an indexed target repo, use chaos tools only — no `rg`/`grep`/`ls`, no ad-hoc scripts.
@@ -40,7 +40,7 @@ text, page), so an unchanged piece is recognised and reused.
 `chaos-substrate.toml` (`[storage] backend = "relate", path` or `database_url` for PostgreSQL; optional `history_path`; `[embedding] provider = "ollama"|"open_ai"`, `model`,
 `dimensions`, `base_url`; optional `[indexing] skip_dirs`, Foundry `libs` skipped by path anyway) or env
 `DATABASE_URL`, `CHAOS_EMBED_PROVIDER|MODEL|DIMENSIONS|BASE_URL`.
-A project is a `chaos.toml` next to the repos: `name` + `[[repos]]` with `alias` and `path`.
+A project is a `chaos.toml` next to the repos: `name` + `[[repos]]` with `alias` and `path`. The `--routes` registry associates projects with their Relate configurations. The PATH wrapper discovers `~/.config/chaos-substrate/routes.toml` and uses the matching running global MCP socket when available. Explicit `--config` selects a single configured store.
 
 `doctor` -> `migrate` -> `index` once -> `add` after edits -> `feature` to answer (read the
 returned excerpts, not files) -> `compose` -> `correlations`. Cached pages: do not re-read.

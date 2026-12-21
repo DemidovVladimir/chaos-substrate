@@ -214,7 +214,10 @@ chaos --routes /absolute/path/routes.toml mcp-shared --socket "$HOME/.chaos-mcp/
 
 The same registry works for the CLI and direct stdio MCP. The wrapper uses
 `~/.config/chaos-substrate/routes.toml` if it exists and no `CHAOS_CONFIG`
-is specified; `--config` continues to select a particular store. An explicit
+is specified; `--config` continues to select a particular store. When the
+default registry has a running owner-only socket at
+`~/.local/share/chaos-substrate/global/mcp.sock`, the wrapper uses the existing
+shared host for `mcp` and Claude Code registration. An explicit
 repository path can select any registered project, and repeated aliases are
 resolved within the client's project. A multi-repository call selects one
 project graph, so requests spanning distinct graphs need separate calls.

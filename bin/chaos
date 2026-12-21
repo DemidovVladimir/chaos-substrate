@@ -24,6 +24,9 @@ if [ -z "$ROUTES" ] && [ -z "${CHAOS_CONFIG:-}" ] && [ -f "$HOME/.config/chaos-s
 fi
 if [ -n "$ROUTES" ]; then
   case "$ROUTES" in /*) ;; *) ROUTES="$PWD/$ROUTES" ;; esac
+  if [ -z "${CHAOS_MCP_SOCKET:-}" ] && [ "$ROUTES" = "$HOME/.config/chaos-substrate/routes.toml" ] && [ -S "$HOME/.local/share/chaos-substrate/global/mcp.sock" ]; then
+    CHAOS_MCP_SOCKET="$HOME/.local/share/chaos-substrate/global/mcp.sock"
+  fi
 fi
 # The Claude helper changes directory before registration. Keep paths relative
 # to the invoker's original directory.
@@ -301,6 +304,9 @@ if [ -n "$ROUTES" ]; then
           --config|--config=*|--routes|--routes=*) exec "$BIN" "$cmd" "$@" ;;
         esac
       done
+      if [ "$cmd" = mcp ] && [ -n "${CHAOS_MCP_SOCKET:-}" ]; then
+        exec "$BIN" mcp-proxy --socket "$CHAOS_MCP_SOCKET"
+      fi
       exec "$BIN" --routes "$ROUTES" "$cmd" "$@"
       ;;
   esac
@@ -387,6 +393,9 @@ CLAUDE
     ;;
   mcp)
     ensure_binary
+    if [ -n "${CHAOS_MCP_SOCKET:-}" ]; then
+      exec "$BIN" mcp-proxy --socket "$CHAOS_MCP_SOCKET"
+    fi
     exec "$BIN" --config "$CONFIG" mcp
     ;;
   ""|-h|--help)
