@@ -72,6 +72,17 @@ authoritative external issue has its own reporter and dates, and can resolve
 the reference identity. Full PR/issue bodies, patches, discussions and
 email address fields never enter the graph.
 
+Provider-confirmed previous issue identifiers remain queryable through the
+canonical authoritative issue record. When the connected provider returns a
+current identifier for a requested historical link, the compact import carries
+that alias, the source issue UUID and the reporter's source UUID. A subsequent
+rename with the same source UUID retains the previously confirmed aliases and
+state observations. Conflicting source IDs or ambiguous alias assignments
+are rejected before publication. Existing records without source UUIDs remain
+readable and can acquire a source-confirmed identity on import. Older PR links
+retain their original URLs and resolve to the single authoritative issue
+record when its identity is known.
+
 ## Snapshot publication and recovery
 
 Each project history file holds typed repositories, changes, source paths,

@@ -129,6 +129,14 @@ pub struct ExternalIssue {
     pub identifier: String,
     pub title: String,
     pub reporter: Option<String>,
+    /// Provider-stable identities keep the source and reporter distinct.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reporter_id: Option<String>,
+    /// Previous identifiers returned by the authoritative provider for this issue.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub state: String,

@@ -111,6 +111,10 @@ fn external_key(workspace: &str, id: &str) -> String {
     format!("external:linear:{workspace}:{id}")
 }
 
+fn external_alias_key(workspace: &str, id: &str) -> String {
+    format!("external-alias:linear:{workspace}:{id}")
+}
+
 fn params(values: impl IntoIterator<Item = (&'static str, Value)>) -> BTreeMap<String, Value> {
     values.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()
 }
@@ -425,6 +429,40 @@ fn validate(batch: &HistoryBatch) -> Result<()> {
             "invalid or duplicate historical source path"
         );
     }
+    let mut ids = BTreeSet::new();
+    let mut sources = BTreeSet::new();
+    for issue in &batch.external_issues {
+        ensure!(
+            !issue.workspace.is_empty()
+                && !issue.title.is_empty()
+                && !issue.state.is_empty()
+                && !issue.url.is_empty(),
+            "missing authoritative issue metadata"
+        );
+        ensure!(
+            issue
+                .source_id
+                .as_ref()
+                .is_none_or(|id| uuid::Uuid::parse_str(id).is_ok())
+                && issue
+                    .reporter_id
+                    .as_ref()
+                    .is_none_or(|id| uuid::Uuid::parse_str(id).is_ok()),
+            "invalid authoritative issue identity"
+        );
+        if let Some(id) = &issue.source_id {
+            ensure!(
+                sources.insert((&issue.workspace, id)),
+                "duplicate authoritative issue source ID"
+            );
+        }
+        for id in std::iter::once(&issue.identifier).chain(&issue.aliases) {
+            ensure!(
+                !id.is_empty() && ids.insert((&issue.workspace, id)),
+                "duplicate or empty authoritative issue identifier"
+            );
+        }
+    }
     Ok(())
 }
 
@@ -463,6 +501,83 @@ fn state_observation(
     )?;
     g.edge("OBSERVED_STATE", key, &observation_key, json!({}))?;
     Ok(())
+}
+
+/// Resolve source-confirmed identifiers and retain one storage identity even
+/// when the provider moves an issue between teams. Older records without a
+/// provider UUID can be upgraded from a matching confirmed identifier.
+fn resolve_external_issues(
+    c: &mut Connection,
+    incoming: &[ExternalIssue],
+) -> Result<Vec<(String, ExternalIssue)>> {
+    if incoming.is_empty() {
+        return Ok(Vec::new());
+    }
+    let stored = rows(
+        c,
+        "MATCH (n:HistoryExternalIssue) RETURN n.key,n.record",
+        BTreeMap::new(),
+    )?
+    .into_iter()
+    .map(|row| {
+        let HistoricalRecord::ExternalIssue(issue) = decode(&row[1])? else {
+            bail!("invalid authoritative issue record")
+        };
+        Ok((text(&row[0])?.to_owned(), issue))
+    })
+    .collect::<Result<Vec<_>>>()?;
+    let mut used = BTreeSet::new();
+    let mut resolved = Vec::new();
+    for issue in incoming {
+        let mut identifiers: BTreeSet<_> = std::iter::once(issue.identifier.clone())
+            .chain(issue.aliases.clone())
+            .collect();
+        let matched: Vec<_> = stored
+            .iter()
+            .filter(|(_, prior)| {
+                prior.workspace == issue.workspace
+                    && ((issue.source_id.is_some() && issue.source_id == prior.source_id)
+                        || identifiers.contains(&prior.identifier)
+                        || prior.aliases.iter().any(|id| identifiers.contains(id)))
+            })
+            .collect();
+        ensure!(
+            matched.len() <= 1,
+            "authoritative issue identifies multiple existing records"
+        );
+        let mut next = issue.clone();
+        let key = if let Some((key, prior)) = matched.first() {
+            ensure!(
+                prior.source_id.is_none()
+                    || next.source_id.is_none()
+                    || prior.source_id == next.source_id,
+                "conflicting authoritative issue source ID"
+            );
+            ensure!(
+                next.updated_at >= prior.updated_at,
+                "stale authoritative issue metadata"
+            );
+            identifiers.insert(prior.identifier.clone());
+            identifiers.extend(prior.aliases.iter().cloned());
+            if next.source_id.is_none() {
+                next.source_id = prior.source_id.clone();
+            }
+            if next.reporter_id.is_none() && next.reporter == prior.reporter {
+                next.reporter_id = prior.reporter_id.clone();
+            }
+            key.clone()
+        } else {
+            external_key(&next.workspace, &next.identifier)
+        };
+        ensure!(
+            used.insert(key.clone()),
+            "duplicate authoritative issue storage identity"
+        );
+        identifiers.remove(&next.identifier);
+        next.aliases = identifiers.into_iter().collect();
+        resolved.push((key, next));
+    }
+    Ok(resolved)
 }
 
 fn apply_batch(
@@ -572,8 +687,7 @@ fn apply_batch(
             reference(&mut graph, &key, r)?;
         }
     }
-    for i in &batch.external_issues {
-        let key = external_key(&i.workspace, &i.identifier);
+    for (key, i) in resolve_external_issues(c, &batch.external_issues)? {
         state_observation(
             &old_states,
             &mut graph,
@@ -583,6 +697,13 @@ fn apply_batch(
             batch.collected_at,
         )?;
         graph.node("HistoryChange:HistoryExternalIssue",&key,json!({"title":i.title,"state":i.state,"updated_at":i.updated_at,"present":true,"record":encoded(&HistoricalRecord::ExternalIssue(i.clone()))?}))?;
+        for id in std::iter::once(&i.identifier).chain(&i.aliases) {
+            graph.node(
+                "HistoryExternalAlias",
+                &external_alias_key(&i.workspace, id),
+                json!({"alias_key":external_key(&i.workspace,id),"target_key":key}),
+            )?;
+        }
     }
     for merge in &batch.merge_changes {
         for change in &merge.changes {
@@ -649,6 +770,7 @@ fn apply_batch(
     c.query(
         "MATCH (r:HistoryRef), (n:HistoryChange {key:r.target_key}) MERGE (r)-[:RESOLVES_TO]->(n)",
     )?;
+    c.query("MATCH (r:HistoryRef), (a:HistoryExternalAlias {alias_key:r.target_key}), (n:HistoryChange {key:a.target_key}) MERGE (r)-[:RESOLVES_TO]->(n)")?;
     Ok(())
 }
 
@@ -676,9 +798,10 @@ fn effective_batch(c: &mut Connection, batch: &HistoryBatch) -> Result<(HistoryB
             encoded(&HistoricalRecord::Issue(issue.clone()))?,
         );
     }
-    for issue in &batch.external_issues {
+    let external = resolve_external_issues(c, &batch.external_issues)?;
+    for (key, issue) in &external {
         incoming.insert(
-            external_key(&issue.workspace, &issue.identifier),
+            key.clone(),
             encoded(&HistoricalRecord::ExternalIssue(issue.clone()))?,
         );
     }
@@ -730,9 +853,10 @@ fn effective_batch(c: &mut Connection, batch: &HistoryBatch) -> Result<(HistoryB
     effective
         .issues
         .retain(|x| !equal.contains(&issue_key(repo, x.number)));
-    effective
-        .external_issues
-        .retain(|x| !equal.contains(&external_key(&x.workspace, &x.identifier)));
+    effective.external_issues = external
+        .into_iter()
+        .filter_map(|(key, issue)| (!equal.contains(&key)).then_some(issue))
+        .collect();
     Ok((effective, missing))
 }
 
@@ -974,7 +1098,10 @@ fn search(c: &mut Connection, query: &HistoryQuery, limit: usize) -> Result<Vec<
         HistoryQuery::Commit{repository,sha}=>exact_rows(c,&commit_key(repository,sha))?,
         HistoryQuery::PullRequest{repository,number}=>exact_rows(c,&pull_key(repository,*number))?,
         HistoryQuery::Issue{repository,number}=>exact_rows(c,&issue_key(repository,*number))?,
-        HistoryQuery::ExternalIssue{workspace,identifier}=>exact_rows(c,&external_key(workspace,identifier))?,
+        HistoryQuery::ExternalIssue{workspace,identifier}=>{
+            let aliased=rows(c,"MATCH (a:HistoryExternalAlias {key:$key}), (n:HistoryExternalIssue {key:a.target_key}) RETURN n.key,n.repository,n.record,n.reachable,n.present",params([("key",string(&external_alias_key(workspace,identifier)))]))?;
+            if aliased.is_empty(){exact_rows(c,&external_key(workspace,identifier))?}else{aliased}
+        },
         HistoryQuery::File{repository,path}=>rows(c,"MATCH (f:HistorySourcePath {key:$path})<-[t:TOUCHED_FILE]-(m:HistoryCommit)<-[:MERGED_AS]-(n:HistoryPullRequest) RETURN n.key,n.repository,n.record,n.reachable,n.present,m.sha,t.status ORDER BY n.reachable DESC,n.updated_at DESC,n.key LIMIT $limit",params([("path",string(&path_key(repository,path))),("limit",integer(limit))]))?,
         HistoryQuery::Reference{identifier,workspace,explicit_only}=>rows(c,"MATCH (r:HistoryRef {identifier:$identifier})<-[e:REFERS_TO]-(n:HistoryChange) WHERE ($workspace IS NULL OR r.workspace=$workspace) AND (NOT $explicit OR e.explicit=true) RETURN DISTINCT n.key,n.repository,n.record,n.reachable,n.present ORDER BY n.key LIMIT $limit",params([("identifier",string(identifier)),("workspace",workspace.as_deref().map_or(Value::Null,string)),("explicit",Value::Bool(*explicit_only)),("limit",integer(limit))]))?,
         HistoryQuery::Title{query,repository}=>{
@@ -1380,6 +1507,9 @@ mod tests {
             identifier: "IP-42".into(),
             title: "Water access proposal".into(),
             reporter: Some("issue-reporter".into()),
+            source_id: None,
+            reporter_id: None,
+            aliases: vec![],
             created_at: moment("2025-12-31T00:00:00Z"),
             updated_at: moment("2026-01-03T00:00:00Z"),
             state: "accepted".into(),
