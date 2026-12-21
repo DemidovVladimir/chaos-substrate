@@ -9,7 +9,8 @@
 //! code declarations for explicit identifiers → fused chunk
 //! retrieval: independent semantic, keyword and literal candidates over the
 //! whole repository → the GraphQL entry or exact declarations
-//! lead the excerpts → 1-hop graph expansion
+//! lead the excerpts; an explicitly named multiword file can lead with its
+//! highest-ranked implementation chunk → 1-hop graph expansion
 //! of the top hits (minus the anchor's own edges) → env-var / HTTP-route
 //! surfaces of the involved files → pack the rest under what the anchor left
 //! of the token budget (`tokens_used` counts the anchor too) → optionally
@@ -107,7 +108,7 @@ pub struct Excerpt {
     pub symbol: String,
     pub kind: String,
     pub score: f32,
-    /// `entry` / `declaration` / `semantic` / `keyword` / `literal` / `graph`.
+    /// `entry` / `declaration` / `file` / `semantic` / `keyword` / `literal` / `graph`.
     pub why: Vec<&'static str>,
     /// `header + "\n" + body`, clipped per the budget; header only when `code_truncated`
     /// and the body was dropped.
@@ -341,6 +342,58 @@ struct Candidates {
     counts: BTreeMap<&'static str, usize>,
 }
 
+fn file_words(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect()
+}
+
+/// Preserve the best retrieved implementation for each explicitly named
+/// multiword file. A file header can outrank its own function because it
+/// repeats the filename in every contextual header. Match the complete stem
+/// as adjacent words, and keep the original fused order within each group.
+fn prioritize_named_file_bodies(
+    question: &str,
+    fused: &mut [fusion::Fused],
+    hits: &HashMap<Uuid, Hit>,
+    nodes: &HashMap<Uuid, Node>,
+) -> HashSet<Uuid> {
+    let words = file_words(question);
+    let mut files = HashSet::new();
+    let mut preferred = HashSet::new();
+    for item in fused.iter() {
+        let Some(hit) = hits.get(&item.key) else {
+            continue;
+        };
+        let Some(node) = hit.chunk.node_id.and_then(|id| nodes.get(&id)) else {
+            continue;
+        };
+        if !matches!(
+            node.kind,
+            NodeKind::Function | NodeKind::Method | NodeKind::Resolver
+        ) || hit.chunk.body.is_empty()
+        {
+            continue;
+        }
+        let Some(stem) = Path::new(&hit.path)
+            .file_stem()
+            .and_then(|name| name.to_str())
+        else {
+            continue;
+        };
+        let stem = file_words(stem);
+        if stem.len() >= 3
+            && words.windows(stem.len()).any(|window| window == stem)
+            && files.insert(&hit.path)
+        {
+            preferred.insert(item.key);
+        }
+    }
+    fused.sort_by_key(|item| !preferred.contains(&item.key));
+    preferred
+}
+
 async fn retrieve(
     deps: &Deps<'_>,
     repo: &Repo,
@@ -565,7 +618,7 @@ pub async fn feature(
 
     // --- fused retrieval ---------------------------------------------------
     let cands = retrieve(&deps, repo, &question, &embedding, &model).await?;
-    let fused = fusion::fuse(cands.channels, FUSE_LIMIT);
+    let mut fused = fusion::fuse(cands.channels, FUSE_LIMIT);
     provenance.push(
         Breadcrumb::new(
             source::CODE_INDEX,
@@ -777,17 +830,36 @@ pub async fn feature(
             }
         })
         .collect();
+    let file_bodies = if anchor_hits.is_empty() {
+        prioritize_named_file_bodies(&question, &mut fused, &hit_by_chunk, &node_by_id)
+    } else {
+        HashSet::new()
+    };
+    if !file_bodies.is_empty() {
+        provenance.push(Breadcrumb::new(
+            source::CODE_INDEX,
+            "file-body",
+            format!(
+                "{} named-file implementation chunks prioritized",
+                file_bodies.len()
+            ),
+        ));
+    }
     raws.extend(
         fused
             .iter()
             .filter(|f| !anchor_chunk_ids.contains(&f.key))
             .filter_map(|f| {
                 let h = hit_by_chunk.get(&f.key)?;
+                let mut why: Vec<_> = f.channels.iter().map(|c| c.name()).collect();
+                if file_bodies.contains(&f.key) {
+                    why.insert(0, "file");
+                }
                 Some(Raw {
                     chunk: h.chunk.clone(),
                     path: Some(h.path.clone()),
                     score: f.score,
-                    why: f.channels.iter().map(|c| c.name()).collect(),
+                    why,
                 })
             }),
     );
@@ -967,7 +1039,24 @@ pub async fn feature(
         .and_then(|t| serde_json::to_string(t).ok())
         .map(|j| format!("\nentry:{}", hash::sha256_hex(&j)))
         .unwrap_or_default();
-    let content_hash = hash::sha256_hex(&format!("{question}\n{}{entry_key}", hashes.join("\n")));
+    // Named-file priority changes the excerpt order without changing the
+    // retrieved chunk set. Include that selection to invalidate older pages.
+    let file_key = if file_bodies.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\nfile-body:{}",
+            raws.iter()
+                .filter(|r| file_bodies.contains(&r.chunk.id))
+                .map(|r| r.chunk.content_hash.as_str())
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
+    };
+    let content_hash = hash::sha256_hex(&format!(
+        "{question}\n{}{entry_key}{file_key}",
+        hashes.join("\n")
+    ));
 
     let mut answer = FeatureAnswer {
         question: question.clone(),
@@ -1446,7 +1535,13 @@ mod tests {
         assert_eq!(named.excerpts[0].symbol, "approve_order");
         assert!(named.excerpts[0].code.contains("verify_authority();"));
         assert!(!named.excerpts[0].code_truncated);
+        assert!(named.excerpts[0].why.contains(&"file"));
         assert!(named.tokens_used <= MIN_BUDGET);
+        assert_ne!(
+            named.content_hash,
+            hash::sha256_hex(&format!("{}\nhash20\nhash21\nhash22", named.question)),
+            "an existing page with the previous excerpt order must be refreshed"
+        );
 
         let ordinary = run(
             &script,
