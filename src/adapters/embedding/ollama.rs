@@ -88,6 +88,14 @@ impl Embedder for OllamaEmbedder {
         self.dimensions
     }
 
+    fn single_request_input_bytes(&self) -> Option<usize> {
+        // Measured on the 2,048-token EmbeddingGemma model: 4,000 normalized
+        // bytes caught all 11 rejected contract chunks and 242/252 rejected
+        // application chunks. This only changes request scheduling; it is
+        // deliberately not a truncation or chunking limit.
+        (self.model.split(':').next() == Some("embeddinggemma")).then_some(4_000)
+    }
+
     async fn model_ref(&self) -> Result<ModelRef> {
         let list: ModelList = self
             .client
@@ -225,6 +233,29 @@ mod tests {
             OllamaEmbedder::new(&cfg).unwrap().url(),
             "http://h:1/api/embed"
         );
+    }
+
+    #[test]
+    fn large_input_hint_is_specific_to_measured_model() {
+        for (model, expected) in [
+            ("embeddinggemma", Some(4_000)),
+            ("embeddinggemma:latest", Some(4_000)),
+            ("nomic-embed-text", None),
+        ] {
+            let cfg = EmbeddingConfig {
+                provider: EmbeddingProvider::Ollama,
+                model: model.into(),
+                dimensions: 768,
+                base_url: None,
+                revision: None,
+            };
+            assert_eq!(
+                OllamaEmbedder::new(&cfg)
+                    .unwrap()
+                    .single_request_input_bytes(),
+                expected
+            );
+        }
     }
 
     #[test]

@@ -402,8 +402,19 @@ pub async fn embed_missing(
         .await?;
     let total = missing.len();
     tracing::info!(repo = %repo_id, missing = total, "embedding chunks");
+    // Keep expensive context failures out of ordinary batches when the
+    // provider offers a measured scheduling hint. Every input still follows
+    // the same strict embedding and context-rejection recovery path.
+    let threshold = deps.embedder.single_request_input_bytes();
+    let (ordinary, isolated): (Vec<_>, Vec<_>) = missing
+        .into_iter()
+        .partition(|chunk| threshold.is_none_or(|bytes| chunk.text().len() < bytes));
     let mut report = Embedded::default();
-    let mut pending: Vec<_> = missing.chunks(EMBED_BATCH).rev().collect();
+    let mut pending: Vec<_> = isolated
+        .chunks(1)
+        .rev()
+        .chain(ordinary.chunks(EMBED_BATCH).rev())
+        .collect();
     while let Some(batch) = pending.pop() {
         let texts: Vec<String> = batch.iter().map(|c| c.text()).collect();
         match deps.embedder.embed_batch(&texts).await {
