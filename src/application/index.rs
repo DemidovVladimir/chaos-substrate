@@ -402,8 +402,19 @@ pub async fn embed_missing(
         .await?;
     let total = missing.len();
     tracing::info!(repo = %repo_id, missing = total, "embedding chunks");
+    // Keep expensive context failures out of ordinary batches when the
+    // provider offers a measured scheduling hint. Every input still follows
+    // the same strict embedding and context-rejection recovery path.
+    let threshold = deps.embedder.single_request_input_bytes();
+    let (ordinary, isolated): (Vec<_>, Vec<_>) = missing
+        .into_iter()
+        .partition(|chunk| threshold.is_none_or(|bytes| chunk.text().len() < bytes));
     let mut report = Embedded::default();
-    let mut pending: Vec<_> = missing.chunks(EMBED_BATCH).rev().collect();
+    let mut pending: Vec<_> = isolated
+        .chunks(1)
+        .rev()
+        .chain(ordinary.chunks(EMBED_BATCH).rev())
+        .collect();
     while let Some(batch) = pending.pop() {
         let texts: Vec<String> = batch.iter().map(|c| c.text()).collect();
         match deps.embedder.embed_batch(&texts).await {
@@ -1179,6 +1190,7 @@ pub(crate) mod fakes {
         /// Every call fails, like an unreachable embedding server.
         pub fail: bool,
         pub max_input_bytes: Option<usize>,
+        pub single_request_input_bytes: Option<usize>,
     }
 
     #[async_trait]
@@ -1191,6 +1203,9 @@ pub(crate) mod fakes {
         }
         fn dimensions(&self) -> usize {
             3
+        }
+        fn single_request_input_bytes(&self) -> Option<usize> {
+            self.single_request_input_bytes
         }
         async fn embed(&self, input: &str) -> Result<Vec<f32>> {
             anyhow::ensure!(!self.fail, "embedding failed: scripted");
@@ -1623,6 +1638,58 @@ mod tests {
         assert!(!saved.iter().any(|(id, _)| *id == large.id));
         assert_eq!(done.count, parts.len() + 1);
         assert_eq!(done.added_chunks, parts.len() - 1);
+    }
+
+    #[tokio::test]
+    async fn mixed_length_inputs_group_context_rejections_without_losing_vectors() {
+        let store = FakeStore::default();
+        let repo_id = Uuid::new_v4();
+        let mut short_ids = Vec::new();
+        let mut missing = Vec::new();
+        for n in 0..EMBED_BATCH {
+            let small = chunk(repo_id, &format!("small{n}.rs"));
+            short_ids.push(small.id);
+            missing.push(small);
+            let mut large = chunk(repo_id, &format!("large{n}.rs"));
+            large.kind = crate::domain::model::ChunkKind::Unit;
+            large.line_start = Some(1);
+            large.line_end = Some(2);
+            large.body = format!("{}\n{}", "a".repeat(100), "b".repeat(100));
+            large.content_hash = crate::domain::chunking::content_hash(&large.header, &large.body);
+            missing.push(large);
+        }
+        *store.missing.lock().unwrap() = missing;
+        let emb = FakeEmbedder {
+            max_input_bytes: Some(180),
+            single_request_input_bytes: Some(180),
+            ..Default::default()
+        };
+        let done = embed_missing(
+            deps(
+                &store,
+                &FakeCommunities::default(),
+                &emb,
+                &FakeExtractor,
+                &FakeVcs::default(),
+            ),
+            repo_id,
+            &mut Vec::new(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(done.count, EMBED_BATCH * 3);
+        assert_eq!(done.added_chunks, EMBED_BATCH);
+        let saved = store.saved_embeddings.lock().unwrap();
+        assert_eq!(saved.len(), EMBED_BATCH * 3);
+        assert!(short_ids
+            .iter()
+            .all(|id| saved.iter().any(|(saved_id, _)| id == saved_id)));
+        let requests = emb.calls.lock().unwrap();
+        assert!(
+            requests.len() <= EMBED_BATCH * 3 + 1,
+            "{} requests for mixed input lengths",
+            requests.len()
+        );
     }
 
     #[tokio::test]
