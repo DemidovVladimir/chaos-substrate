@@ -369,3 +369,87 @@ fn refuses_insecure_parent_and_unexpected_socket_file() {
         .success());
     assert_eq!(fs::symlink_metadata(&existing).unwrap().ino(), inode);
 }
+
+#[tokio::test]
+async fn routed_service_keeps_project_graphs_separate_and_resolves_each_call() {
+    let tmp = tempfile::Builder::new()
+        .prefix("chaos-routes-")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let mut roots = Vec::new();
+    for name in ["one", "two"] {
+        let scope = tmp.path().join(name);
+        let root = scope.join("repo");
+        fs::create_dir_all(&root).unwrap();
+        config(&scope);
+        fs::write(
+            scope.join("chaos.toml"),
+            format!("name='{name}'\n[[repos]]\nalias='app'\npath='repo'\n"),
+        )
+        .unwrap();
+        publish(&scope.join("code.rl"), &root).await;
+        roots.push(root);
+    }
+    let routes = tmp.path().join("routes.toml");
+    fs::write(&routes, "[[scopes]]\nconfig='one/settings.toml'\nproject='one/chaos.toml'\n[[scopes]]\nconfig='two/settings.toml'\nproject='two/chaos.toml'\n").unwrap();
+    let socket = tmp.path().join("private/mcp.sock");
+    let log = tmp.path().join("routed.log");
+    let mut server = Server(
+        Command::new(env!("CARGO_BIN_EXE_chaos"))
+            .args([
+                "--routes",
+                routes.to_str().unwrap(),
+                "mcp-shared",
+                "--socket",
+                socket.to_str().unwrap(),
+            ])
+            .current_dir(tmp.path())
+            .stdout(Stdio::null())
+            .stderr(fs::File::create(&log).unwrap())
+            .spawn()
+            .unwrap(),
+    );
+    let until = Instant::now() + Duration::from_secs(15);
+    while !socket.exists() {
+        assert!(
+            server.0.try_wait().unwrap().is_none(),
+            "{}",
+            fs::read_to_string(&log).unwrap()
+        );
+        assert!(Instant::now() < until);
+        thread::sleep(Duration::from_millis(20));
+    }
+    let mut clients: Vec<_> = roots.iter().map(|r| Client::start_at(&socket, r)).collect();
+    for client in &mut clients {
+        client.send(compose(1, Path::new("app"), Path::new("site")));
+        assert_eq!(client.response()["result"]["isError"], false);
+    }
+    assert!(roots.iter().all(|r| r.join("site/index.html").exists()));
+    clients[0].send(compose(2, &roots[1], Path::new("cross-site")));
+    assert_eq!(clients[0].response()["result"]["isError"], false);
+    assert!(roots[0].join("cross-site/index.html").exists());
+    let mut outside = Client::start_at(&socket, tmp.path());
+    outside.send(compose(3, Path::new("app"), Path::new("ambiguous")));
+    assert_eq!(outside.response()["result"]["isError"], true);
+    clients[1].send(json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"chaos_correlations","arguments":{"repos":[roots[0],roots[1]]}}}));
+    assert_eq!(clients[1].response()["result"]["isError"], true);
+    let output = Command::new(env!("CARGO_BIN_EXE_chaos"))
+        .args([
+            "--routes",
+            routes.to_str().unwrap(),
+            "--repo",
+            roots[0].to_str().unwrap(),
+            "compose",
+            "--out",
+            "cli-site",
+        ])
+        .current_dir(&roots[1])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(roots[1].join("cli-site/index.html").exists());
+}
