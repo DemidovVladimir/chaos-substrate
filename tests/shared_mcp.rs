@@ -35,10 +35,15 @@ impl Drop for Client {
 }
 impl Client {
     fn start(socket: &Path) -> Self {
+        Self::start_at(socket, &std::env::current_dir().unwrap())
+    }
+
+    fn start_at(socket: &Path, cwd: &Path) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_chaos"))
             .arg("mcp-proxy")
             .arg("--socket")
             .arg(socket)
+            .current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -135,6 +140,52 @@ async fn publish(path: &Path, root: &Path) {
 }
 fn compose(id: i32, repo: &Path, out: &Path) -> Value {
     json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":"chaos_compose","arguments":{"repo":repo,"out":out}}})
+}
+
+#[tokio::test]
+async fn shared_clients_resolve_default_repository_and_relative_paths_independently() {
+    let tmp = tempfile::Builder::new()
+        .prefix("chaos-shared-cwd-")
+        .tempdir_in("/tmp")
+        .unwrap();
+    fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let config = config(tmp.path());
+    let db = tmp.path().join("code.rl");
+    let a = tmp.path().join("a");
+    let b = tmp.path().join("b");
+    fs::create_dir(&a).unwrap();
+    fs::create_dir(&b).unwrap();
+    publish(&db, &a).await;
+    publish(&db, &b).await;
+    let socket = tmp.path().join("private").join("mcp.sock");
+    let _server = start_server(&config, &socket, &tmp.path().join("server.log"));
+    let mut one = Client::start_at(&socket, &a);
+    let mut two = Client::start_at(&socket, &b);
+
+    let default = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"chaos_compose","arguments":{"out":"site-default"}}});
+    one.send(default.clone());
+    two.send(default);
+    let first = one.response();
+    let second = two.response();
+    assert_eq!(first["result"]["isError"], false, "{first}");
+    assert_eq!(second["result"]["isError"], false, "{second}");
+    assert!(a.join("site-default/index.html").is_file());
+    assert!(b.join("site-default/index.html").is_file());
+
+    one.send(compose(2, Path::new("../b"), Path::new("site-relative")));
+    let relative = one.response();
+    assert_eq!(relative["result"]["isError"], false, "{relative}");
+    assert!(a.join("site-relative/index.html").is_file());
+    assert!(!b.join("site-relative/index.html").exists());
+
+    fs::write(
+        tmp.path().join("chaos.toml"),
+        "name='scope'\n[[repos]]\nalias='first'\npath='a'\n[[repos]]\nalias='second'\npath='b'\n",
+    )
+    .unwrap();
+    two.send(json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"chaos_correlations","arguments":{"project":"../chaos.toml","repos":["first","second"]}}}));
+    let multi = two.response();
+    assert_eq!(multi["result"]["isError"], false, "{multi}");
 }
 #[tokio::test]
 async fn two_proxy_clients_share_generation_and_refresh_after_publish() {
