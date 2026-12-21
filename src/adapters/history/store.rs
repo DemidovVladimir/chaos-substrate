@@ -1135,6 +1135,78 @@ mod tests {
     }
 
     #[test]
+    fn authoritative_issue_renames_keep_historical_links_and_one_record() -> Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let store = RelateHistoryStore::open(scratch.path().join("history.rl"))?;
+        let seed = batch();
+        store.apply(&seed)?;
+        let mut update = seed.clone();
+        update.full_pulls = false;
+        update.full_issues = false;
+        update.merge_changes.clear();
+        update.commits.clear();
+        update.pull_requests.clear();
+        update.issues.clear();
+        update.base_generation = Some(1);
+        update.collected_at = moment("2026-01-03T00:00:00Z");
+        let source = "a28aa7bd-1ce6-47c1-a3c5-e51b3a20aac1";
+        let reporter = "32caf4c1-011c-4e89-8282-28b081c6db43";
+        let mut issue = json!({"workspace":"team","identifier":"OTH-42","title":"Water access proposal","reporter":"Actual issue reporter","reporter_id":reporter,"source_id":source,"aliases":["IP-42"],"created_at":"2025-12-31T00:00:00Z","updated_at":"2026-01-03T00:00:00Z","state":"accepted","url":"https://linear.app/team/issue/OTH-42/water-access"});
+        update.external_issues = vec![serde_json::from_value(issue.clone())?];
+        store.apply(&update)?;
+        let query = |identifier: &str| HistoryQuery::ExternalIssue {
+            workspace: "team".into(),
+            identifier: identifier.into(),
+        };
+        let old = store.search(&query("IP-42"), 20)?;
+        let canonical = store.search(&query("OTH-42"), 20)?;
+        assert_eq!(
+            old.len(),
+            1,
+            "historical reference must resolve to the authoritative issue"
+        );
+        assert_eq!(old, canonical);
+        assert_eq!(serde_json::to_value(&old[0].record)?["source_id"], source);
+        let resolved = store.read(|c| rows(c,"MATCH (r:HistoryRef {identifier:'IP-42'})-[:RESOLVES_TO]->(n:HistoryExternalIssue) RETURN n.key",BTreeMap::new()))?.unwrap();
+        assert_eq!(resolved.len(), 1);
+        update.base_generation = Some(2);
+        update.collected_at = moment("2026-01-04T00:00:00Z");
+        issue["identifier"] = json!("MIRA-42");
+        issue["aliases"] = json!([]);
+        issue["state"] = json!("done");
+        issue["updated_at"] = json!("2026-01-04T00:00:00Z");
+        issue["url"] = json!("https://linear.app/team/issue/MIRA-42/water-access");
+        update.external_issues = vec![serde_json::from_value(issue.clone())?];
+        store.apply(&update)?;
+        let latest = store.search(&query("MIRA-42"), 20)?;
+        assert_eq!(latest.len(), 1);
+        assert_eq!(latest, store.search(&query("IP-42"), 20)?);
+        assert_eq!(latest, store.search(&query("OTH-42"), 20)?);
+        assert_eq!(latest[0].state_observations.len(), 2);
+        assert_eq!(
+            store
+                .read(|c| rows(
+                    c,
+                    "MATCH (n:HistoryExternalIssue) RETURN count(n)",
+                    BTreeMap::new()
+                ))?
+                .unwrap(),
+            vec![vec![Value::Int(1)]]
+        );
+        let after = fs::read(&store.path)?;
+        update.base_generation = Some(3);
+        assert_eq!(store.apply(&update)?.generation, 3);
+        assert_eq!(fs::read(&store.path)?, after);
+        issue["identifier"] = json!("OTHER-42");
+        issue["source_id"] = json!("1d6dcc42-7038-47fb-9750-6b42b2b293d2");
+        issue["aliases"] = json!(["IP-42"]);
+        update.external_issues = vec![serde_json::from_value(issue)?];
+        assert!(store.apply(&update).is_err());
+        assert_eq!(fs::read(&store.path)?, after);
+        Ok(())
+    }
+
+    #[test]
     fn history_refuses_a_code_graph_without_touching_it() -> Result<()> {
         let scratch = tempfile::tempdir()?;
         let path = scratch.path().join("code.rl");
