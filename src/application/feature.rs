@@ -1411,6 +1411,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn named_file_question_retains_the_retrieved_implementation_body() {
+        let mut neighbour = hit(chunk(20, Some(200), 100, 2500), 0.99);
+        neighbour.path = "src/order-approval-workflow-helpers.rs".into();
+        let mut file_header = hit(chunk(21, Some(201), 101, 2400), 0.95);
+        file_header.path = "src/order-approval-workflow.rs".into();
+        file_header.chunk.kind = ChunkKind::FileHead;
+        let mut implementation = hit(chunk(22, Some(202), 101, 900), 0.75);
+        implementation.path = file_header.path.clone();
+        implementation.chunk.body = "fn approve_order() { verify_authority(); }".into();
+        let script = Script {
+            semantic: vec![neighbour.clone(), file_header.clone(), implementation],
+            keyword: vec![neighbour, file_header],
+            nodes: vec![
+                node(200, 100, NodeKind::Function, "helper"),
+                node(201, 101, NodeKind::File, "order-approval-workflow.rs"),
+                node(202, 101, NodeKind::Function, "approve_order"),
+            ],
+            ..Default::default()
+        };
+        let request = |question: &str| FeatureRequest {
+            question: question.into(),
+            budget_tokens: MIN_BUDGET,
+            persist: false,
+            entry: None,
+        };
+        let named = run(
+            &script,
+            &MemPages::default(),
+            request("How does the order-approval workflow verify authority?"),
+        )
+        .await;
+        assert_eq!(named.excerpts[0].path, "src/order-approval-workflow.rs");
+        assert_eq!(named.excerpts[0].symbol, "approve_order");
+        assert!(named.excerpts[0].code.contains("verify_authority();"));
+        assert!(!named.excerpts[0].code_truncated);
+        assert!(named.tokens_used <= MIN_BUDGET);
+
+        let ordinary = run(
+            &script,
+            &MemPages::default(),
+            request("How does order approval verify authority?"),
+        )
+        .await;
+        assert_eq!(ordinary.excerpts[0].symbol, "helper");
+    }
+
+    #[tokio::test]
     async fn routing_applies_floor_and_minimum() {
         let script = Script {
             communities: vec![
