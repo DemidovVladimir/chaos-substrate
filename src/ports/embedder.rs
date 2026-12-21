@@ -24,6 +24,12 @@ pub trait Embedder: Send + Sync {
     fn model_id(&self) -> &str;
     fn dimensions(&self) -> usize;
 
+    /// Optional normalized input byte length at which this model benefits
+    /// from isolated requests. This is a scheduling hint, not a context limit.
+    fn single_request_input_bytes(&self) -> Option<usize> {
+        None
+    }
+
     /// Storage identity of the effective model, including any revision
     /// and input-format policy supplied by the provider adapter.
     async fn model_ref(&self) -> Result<ModelRef> {
@@ -65,6 +71,9 @@ impl<E: Embedder + ?Sized> Embedder for Arc<E> {
     }
     fn dimensions(&self) -> usize {
         (**self).dimensions()
+    }
+    fn single_request_input_bytes(&self) -> Option<usize> {
+        (**self).single_request_input_bytes()
     }
     async fn model_ref(&self) -> Result<ModelRef> {
         (**self).model_ref().await

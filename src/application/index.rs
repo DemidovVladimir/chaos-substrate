@@ -1179,6 +1179,7 @@ pub(crate) mod fakes {
         /// Every call fails, like an unreachable embedding server.
         pub fail: bool,
         pub max_input_bytes: Option<usize>,
+        pub single_request_input_bytes: Option<usize>,
     }
 
     #[async_trait]
@@ -1191,6 +1192,9 @@ pub(crate) mod fakes {
         }
         fn dimensions(&self) -> usize {
             3
+        }
+        fn single_request_input_bytes(&self) -> Option<usize> {
+            self.single_request_input_bytes
         }
         async fn embed(&self, input: &str) -> Result<Vec<f32>> {
             anyhow::ensure!(!self.fail, "embedding failed: scripted");
@@ -1646,6 +1650,7 @@ mod tests {
         *store.missing.lock().unwrap() = missing;
         let emb = FakeEmbedder {
             max_input_bytes: Some(180),
+            single_request_input_bytes: Some(180),
             ..Default::default()
         };
         let done = embed_missing(
@@ -1670,7 +1675,7 @@ mod tests {
             .all(|id| saved.iter().any(|(saved_id, _)| id == saved_id)));
         let requests = emb.calls.lock().unwrap();
         assert!(
-            requests.len() <= EMBED_BATCH * 4,
+            requests.len() <= EMBED_BATCH * 3 + 1,
             "{} requests for mixed input lengths",
             requests.len()
         );
