@@ -237,6 +237,39 @@ pub enum Disposition {
     Rejected,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaptureVerdict {
+    Durable,
+    MissingValue,
+    Transient,
+    IncompleteScope,
+    Unsupported,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CaptureDecision {
+    pub candidate_sha256: String,
+    pub reviewer: String,
+    pub verdict: CaptureVerdict,
+}
+
+pub fn prepare_capture(
+    source: &ClaimSource,
+    proposal: &ClaimProposal,
+    _target: &str,
+) -> Result<PreparedClaim, ClaimError> {
+    prepare_claim(source, proposal)
+}
+
+pub fn review_capture(
+    prepared: &PreparedClaim,
+    entailment: &ReviewDecision,
+    _capture: &CaptureDecision,
+) -> Result<Disposition, ClaimError> {
+    review_claim(prepared, entailment)
+}
+
 /// A second review must identify the exact verified candidate and complete
 /// source snapshot. This records its disposition; it does not authorize a write.
 pub fn review_claim(
@@ -413,6 +446,62 @@ mod tests {
         assert_eq!(
             review_claim(&abstained, &review),
             Ok(Disposition::Abstained)
+        );
+    }
+
+    #[test]
+    fn capture_review_rejects_a_supported_but_non_durable_or_incomplete_claim() {
+        let prepared = prepare_capture(&source(), &proposal(), "Cedar's approved limit").unwrap();
+        let entailment = ReviewDecision {
+            candidate_sha256: prepared.candidate_sha256().into(),
+            reviewer: "Entailment reviewer".into(),
+            verdict: ReviewVerdict::Supported,
+        };
+        for verdict in [
+            CaptureVerdict::MissingValue,
+            CaptureVerdict::Transient,
+            CaptureVerdict::IncompleteScope,
+            CaptureVerdict::Unsupported,
+        ] {
+            let capture = CaptureDecision {
+                candidate_sha256: prepared.candidate_sha256().into(),
+                reviewer: "Capture reviewer".into(),
+                verdict,
+            };
+            assert_eq!(
+                review_capture(&prepared, &entailment, &capture),
+                Ok(Disposition::Rejected)
+            );
+        }
+    }
+
+    #[test]
+    fn capture_review_binds_abstention_to_the_requested_value() {
+        let abstention = ClaimProposal {
+            claim: None,
+            evidence: vec![],
+        };
+        let prior =
+            prepare_capture(&source(), &abstention, "Cedar's approved effective date").unwrap();
+        let current =
+            prepare_capture(&source(), &abstention, "Cedar's approved item limit").unwrap();
+        let entailment = ReviewDecision {
+            candidate_sha256: prior.candidate_sha256().into(),
+            reviewer: "Entailment reviewer".into(),
+            verdict: ReviewVerdict::CorrectAbstention,
+        };
+        let capture = CaptureDecision {
+            candidate_sha256: prior.candidate_sha256().into(),
+            reviewer: "Capture reviewer".into(),
+            verdict: CaptureVerdict::MissingValue,
+        };
+        assert_eq!(
+            review_capture(&prior, &entailment, &capture),
+            Ok(Disposition::Abstained)
+        );
+        assert_eq!(
+            review_capture(&current, &entailment, &capture),
+            Err(ClaimError::ReviewMismatch)
         );
     }
 }
