@@ -278,11 +278,26 @@ pub fn prepare_capture(
     prepare(source, proposal, Some(target.to_owned()))
 }
 
+/// Evaluate one explicitly chosen capture assessment for human review. The
+/// caller supplies the semantic assessment; this function checks its binding
+/// and consistency with the proposed claim, and opens no store.
 pub fn review_capture_only(
-    _prepared: &PreparedClaim,
-    _capture: &CaptureDecision,
+    prepared: &PreparedClaim,
+    capture: &CaptureDecision,
 ) -> Result<Disposition, ClaimError> {
-    Err(ClaimError::CaptureReviewRequired)
+    if prepared.candidate.target.is_none() {
+        return Err(ClaimError::InvalidTarget);
+    }
+    validate_review(prepared, &capture.candidate_sha256, &capture.reviewer)?;
+    Ok(
+        match (prepared.candidate.claim.is_some(), capture.verdict) {
+            (true, CaptureVerdict::Durable) => Disposition::ReviewReady,
+            (false, CaptureVerdict::MissingValue | CaptureVerdict::Transient) => {
+                Disposition::Abstained
+            }
+            _ => Disposition::Rejected,
+        },
+    )
 }
 
 /// A durable fact needs both evidence support and a separate capture decision
@@ -297,23 +312,15 @@ pub fn review_capture(
         return Err(ClaimError::InvalidTarget);
     }
     validate_review(prepared, &entailment.candidate_sha256, &entailment.reviewer)?;
-    validate_review(prepared, &capture.candidate_sha256, &capture.reviewer)?;
-    Ok(
-        match (
-            prepared.candidate.claim.is_some(),
-            entailment.verdict,
-            capture.verdict,
-        ) {
-            (true, ReviewVerdict::Supported, CaptureVerdict::Durable) => Disposition::ReviewReady,
-            (false, ReviewVerdict::CorrectAbstention, CaptureVerdict::MissingValue)
-            | (
-                false,
-                ReviewVerdict::CorrectAbstention | ReviewVerdict::MissedAnswer,
-                CaptureVerdict::Transient,
-            ) => Disposition::Abstained,
-            _ => Disposition::Rejected,
-        },
-    )
+    let disposition = review_capture_only(prepared, capture)?;
+    Ok(match (disposition, entailment.verdict, capture.verdict) {
+        (Disposition::ReviewReady, ReviewVerdict::Supported, _) => Disposition::ReviewReady,
+        (Disposition::Abstained, ReviewVerdict::CorrectAbstention, _)
+        | (Disposition::Abstained, ReviewVerdict::MissedAnswer, CaptureVerdict::Transient) => {
+            Disposition::Abstained
+        }
+        _ => Disposition::Rejected,
+    })
 }
 
 /// A second review must identify the exact verified candidate and complete

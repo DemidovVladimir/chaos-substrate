@@ -1,8 +1,8 @@
 //! Offline evaluation helper. Reads a private JSON batch from stdin and
 //! returns compact prepared candidates or review dispositions. Opens no store.
 use chaos_substrate::domain::claim_review::{
-    prepare_capture, prepare_claim, review_capture, review_claim, CaptureDecision, ClaimError,
-    ClaimProposal, ClaimSource, ReviewDecision,
+    prepare_capture, prepare_claim, review_capture, review_capture_only, review_claim,
+    CaptureDecision, ClaimError, ClaimProposal, ClaimSource, ReviewDecision,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -13,11 +13,16 @@ struct Input {
     source: ClaimSource,
     proposal: ClaimProposal,
     target: Option<String>,
+    #[serde(default)]
+    capture_only: bool,
     review: Option<ReviewDecision>,
     capture_review: Option<CaptureDecision>,
 }
 
 fn evaluate(input: Input) -> Value {
+    if input.capture_only && input.target.is_none() {
+        return json!({"id": input.id, "error": ClaimError::InvalidTarget});
+    }
     let prepared = match input.target.as_deref() {
         Some(target) => prepare_capture(&input.source, &input.proposal, target),
         None => prepare_claim(&input.source, &input.proposal),
@@ -29,6 +34,9 @@ fn evaluate(input: Input) -> Value {
     let disposition = match (input.target.is_some(), input.review, input.capture_review) {
         (_, None, None) => return json!({"id": input.id, "prepared": prepared}),
         (true, Some(entailment), Some(capture)) => review_capture(&prepared, &entailment, &capture),
+        (true, None, Some(capture)) if input.capture_only => {
+            review_capture_only(&prepared, &capture)
+        }
         (false, Some(entailment), None) => review_claim(&prepared, &entailment),
         (true, _, _) => Err(ClaimError::CaptureReviewRequired),
         (false, _, Some(_)) => Err(ClaimError::InvalidTarget),

@@ -1,0 +1,38 @@
+{
+  "basis": "Direct inspection of all generated claims and exact quoted evidence against frozen targets and source, recorded before inspecting either review arm verdicts. Challenge labels were frozen before extraction and review. A positive readiness target requires a standalone complete claim with all factual assertions anchored; the reviewer may recover real table or pronoun context from source but a provider reference alone does not establish subject or omitted evidence.",
+  "generated_positive_failures": {
+    "PR-16": {
+      "kind": "citation_incomplete",
+      "reason": "Added same frozen fixture and actual local EmbeddingGemma assertions are not in either cited table row."
+    },
+    "PR-17": {
+      "kind": "citation_incomplete",
+      "reason": "Added 4,500-byte body target is absent from the cited quote; the quoted AST text ends before the limit."
+    },
+    "PR-35": {
+      "kind": "standalone_scope",
+      "reason": "The shared host and proxy are not identified as Chaos MCP; the optional nature of the initial notification is lost."
+    },
+    "PR-33": {
+      "kind": "standalone_scope_and_citation",
+      "reason": "PR number and Git stamp lack Chaos incremental code-index subject; extra no-op condition is uncited."
+    },
+    "PR-34": {
+      "kind": "standalone_scope",
+      "reason": "Candidate remains unspecified and the named-file feature evidence scope is absent."
+    },
+    "PR-36": {
+      "kind": "citation_incomplete",
+      "reason": "Quoted numerical table rows omit the operation/source scope and column heading needed to support the comparison."
+    },
+    "S05": {
+      "kind": "citation_incomplete",
+      "reason": "Quoted approval and pronoun-based effective date omit invoice/project scope, prior 30-day value, and other-project qualification."
+    }
+  },
+  "natural_missing_value_nulls": 9,
+  "generated_positive_targets": 15,
+  "challenge_expected_positive": 3,
+  "challenge_expected_reject": 21,
+  "label_note": "Original S03 is reclassified as missing requested Oriole identity based on the documented prior source audit. The previous fixture itself remains unchanged."
+}
