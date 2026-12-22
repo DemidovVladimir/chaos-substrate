@@ -137,6 +137,22 @@ pub fn focus_window<'a>(body: &'a str, question: &str, max_chars: usize) -> Sour
             .map(str::to_lowercase)
             .collect()
     }
+    fn literal_definition(code: &str) -> bool {
+        // A directly assigned literal is a concrete, distinguishing source
+        // value. Give it the same weight as one exact query identifier.
+        let Some((left, right)) = code.split_once('=') else {
+            return false;
+        };
+        if !left
+            .trim_end()
+            .ends_with(|c: char| c.is_alphanumeric() || c == '_' || c == ']')
+        {
+            return false;
+        }
+        let rhs = right.trim_start();
+        let rhs = rhs.strip_prefix('-').unwrap_or(rhs);
+        rhs.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '\"' | '\'' | '`'))
+    }
     let query = terms(question);
     let lines: Vec<_> = body.split_inclusive('\n').collect();
     let tokens: Vec<_> = lines
@@ -151,10 +167,14 @@ pub fn focus_window<'a>(body: &'a str, question: &str, max_chars: usize) -> Sour
     }
     let weights: Vec<usize> = tokens
         .iter()
-        .map(|line| {
-            line.iter()
+        .zip(&lines)
+        .map(|(terms, line)| {
+            let code = line.split_once("//").map_or(*line, |(code, _)| code);
+            terms
+                .iter()
                 .map(|term| 1024 / frequencies[term] + usize::from(query.contains(term)) * 4096)
-                .sum()
+                .sum::<usize>()
+                + usize::from(literal_definition(code)) * 4096
         })
         .collect();
     let mut offsets = Vec::with_capacity(lines.len() + 1);

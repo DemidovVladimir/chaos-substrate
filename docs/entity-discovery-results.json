@@ -1,0 +1,2303 @@
+{
+  "baseline_source_commit": "62e216c39e52371676c5f7c44aa732e73fafc920",
+  "fixture": {
+    "synthetic_questions": 48,
+    "fresh_questions": 18,
+    "actual_questions": 17,
+    "actual_code_vectors": 29528,
+    "clients": 3,
+    "rounds_per_arm": 2,
+    "index_file_hashes_unchanged": true,
+    "synthetic_source_window_checks": {
+      "checks": 52,
+      "mismatches": 0
+    }
+  },
+  "measurements": {
+    "synthetic": {
+      "baseline": {
+        "binary_sha256": "e71dff8c9afbb656ec32d5e6485158de82a52a5f61c997394ab919f15e2c2647",
+        "metrics": {
+          "wall_s": 2.852683125063777,
+          "median_ms": 78.30033299978822,
+          "round_medians_ms": [
+            76.92610402591527,
+            78.94722954370081
+          ],
+          "peak_rss_bytes": 65421312,
+          "initial_rss_bytes": 44122112,
+          "cpu_seconds": 0.34,
+          "embedding_requests": 96,
+          "embedding_tokens": 1332,
+          "embedding_model_ms": 7049.095083,
+          "other_model_requests": 192
+        },
+        "reported_output_tokens": 132698,
+        "supported_complete": 29,
+        "supported_cases": 30,
+        "ambiguous_complete": 3,
+        "ambiguous_cases": 9,
+        "stable_repeated_payloads": 48,
+        "balance_applied": 0
+      },
+      "initial": {
+        "binary_sha256": "618c6b7caba2a7a7af316dc9f048ef8528bddcde81f1ab3b868129713ac30a95",
+        "metrics": {
+          "wall_s": 4.660782499937341,
+          "median_ms": 101.77281254436821,
+          "round_medians_ms": [
+            100.76193744316697,
+            102.43285400792956
+          ],
+          "peak_rss_bytes": 61063168,
+          "initial_rss_bytes": 43941888,
+          "cpu_seconds": 0.28,
+          "embedding_requests": 96,
+          "embedding_tokens": 1332,
+          "embedding_model_ms": 12249.003712,
+          "other_model_requests": 192
+        },
+        "reported_output_tokens": 132242,
+        "supported_complete": 28,
+        "supported_cases": 30,
+        "ambiguous_complete": 4,
+        "ambiguous_cases": 9,
+        "stable_repeated_payloads": 48,
+        "balance_applied": 25
+      },
+      "window": {
+        "binary_sha256": "0ddb6e1b6733c1b92b057f6a13d45b2f21305711fd9b9961d6d4e8a5666381f9",
+        "metrics": {
+          "wall_s": 2.8390650409273803,
+          "median_ms": 76.9778749672696,
+          "round_medians_ms": [
+            79.0510211372748,
+            74.29508294444531
+          ],
+          "peak_rss_bytes": 65339392,
+          "initial_rss_bytes": 43630592,
+          "cpu_seconds": 0.37000000000000005,
+          "embedding_requests": 96,
+          "embedding_tokens": 1332,
+          "embedding_model_ms": 6971.846372,
+          "other_model_requests": 192
+        },
+        "reported_output_tokens": 132242,
+        "supported_complete": 30,
+        "supported_cases": 30,
+        "ambiguous_complete": 8,
+        "ambiguous_cases": 9,
+        "stable_repeated_payloads": 48,
+        "balance_applied": 21
+      },
+      "baseline-repeat": {
+        "binary_sha256": "e71dff8c9afbb656ec32d5e6485158de82a52a5f61c997394ab919f15e2c2647",
+        "metrics": {
+          "wall_s": 2.80648629181087,
+          "median_ms": 75.83814591635019,
+          "round_medians_ms": [
+            76.54920849017799,
+            74.77816706523299
+          ],
+          "peak_rss_bytes": 65437696,
+          "initial_rss_bytes": 44072960,
+          "cpu_seconds": 0.31,
+          "embedding_requests": 96,
+          "embedding_tokens": 1332,
+          "embedding_model_ms": 6924.928713,
+          "other_model_requests": 192
+        },
+        "reported_output_tokens": 132698,
+        "supported_complete": 29,
+        "supported_cases": 30,
+        "ambiguous_complete": 3,
+        "ambiguous_cases": 9,
+        "stable_repeated_payloads": 48,
+        "balance_applied": 0
+      },
+      "candidate": {
+        "binary_sha256": "a79dde817ff501d1b8ed65787cf133928e14233ceb6851174541917af0bd9cbf",
+        "metrics": {
+          "wall_s": 3.151535250013694,
+          "median_ms": 84.43547890055925,
+          "round_medians_ms": [
+            84.42099997773767,
+            84.4747704686597
+          ],
+          "peak_rss_bytes": 65994752,
+          "initial_rss_bytes": 43745280,
+          "cpu_seconds": 0.45,
+          "embedding_requests": 96,
+          "embedding_tokens": 1332,
+          "embedding_model_ms": 7622.379922,
+          "other_model_requests": 192
+        },
+        "reported_output_tokens": 132242,
+        "supported_complete": 30,
+        "supported_cases": 30,
+        "ambiguous_complete": 9,
+        "ambiguous_cases": 9,
+        "stable_repeated_payloads": 48,
+        "balance_applied": 21
+      },
+      "cases": [
+        {
+          "id": "r1",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 1
+        },
+        {
+          "id": "r2",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": false,
+          "candidate_path_count": 5
+        },
+        {
+          "id": "r3",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": false,
+          "candidate_path_count": 3
+        },
+        {
+          "id": "t1",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": false,
+          "candidate_path_count": 2
+        },
+        {
+          "id": "t2",
+          "kind": "supported",
+          "ranks": [
+            [
+              3
+            ],
+            [
+              3
+            ],
+            [
+              3
+            ],
+            [
+              3
+            ],
+            [
+              3
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 2
+        },
+        {
+          "id": "t3",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 1
+        },
+        {
+          "id": "s1",
+          "kind": "supported",
+          "ranks": [
+            [
+              3
+            ],
+            [
+              3
+            ],
+            [
+              3
+            ],
+            [
+              3
+            ],
+            [
+              3
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 1
+        },
+        {
+          "id": "s2",
+          "kind": "ambiguous",
+          "ranks": [
+            [
+              null,
+              1
+            ],
+            [
+              7,
+              1
+            ],
+            [
+              null,
+              1
+            ],
+            [
+              null,
+              1
+            ],
+            [
+              7,
+              1
+            ]
+          ],
+          "candidate_payload_equal": false,
+          "candidate_path_count": 5
+        },
+        {
+          "id": "s3",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 1
+        },
+        {
+          "id": "m1",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 3
+        },
+        {
+          "id": "m2",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 1
+        },
+        {
+          "id": "m3",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": false,
+          "candidate_path_count": 1
+        },
+        {
+          "id": "x1",
+          "kind": "missing",
+          "ranks": [
+            [],
+            [],
+            [],
+            [],
+            []
+          ],
+          "candidate_payload_equal": false,
+          "candidate_path_count": 3
+        },
+        {
+          "id": "x2",
+          "kind": "missing",
+          "ranks": [
+            [],
+            [],
+            [],
+            [],
+            []
+          ],
+          "candidate_payload_equal": false,
+          "candidate_path_count": 2
+        },
+        {
+          "id": "x3",
+          "kind": "missing",
+          "ranks": [
+            [],
+            [],
+            [],
+            [],
+            []
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 1
+        },
+        {
+          "id": "bond-qualified",
+          "kind": "supported",
+          "ranks": [
+            [
+              2
+            ],
+            [
+              2
+            ],
+            [
+              2
+            ],
+            [
+              2
+            ],
+            [
+              2
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 1
+        },
+        {
+          "id": "deposit-qualified",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 1
+        },
+        {
+          "id": "bond-two-files",
+          "kind": "supported",
+          "ranks": [
+            [
+              3,
+              1
+            ],
+            [
+              3,
+              1
+            ],
+            [
+              3,
+              1
+            ],
+            [
+              3,
+              1
+            ],
+            [
+              3,
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 2
+        },
+        {
+          "id": "bond-missing",
+          "kind": "missing",
+          "ranks": [
+            [],
+            [],
+            [],
+            [],
+            []
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 0
+        },
+        {
+          "id": "fresh-live-limit",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 1
+        },
+        {
+          "id": "fresh-archive-limit",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 1
+        },
+        {
+          "id": "fresh-ambiguous-limit",
+          "kind": "ambiguous",
+          "ranks": [
+            [
+              2,
+              1
+            ],
+            [
+              2,
+              1
+            ],
+            [
+              2,
+              1
+            ],
+            [
+              2,
+              1
+            ],
+            [
+              2,
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 2
+        },
+        {
+          "id": "fresh-live-decl",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 1
+        },
+        {
+          "id": "fresh-archive-decl",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 1
+        },
+        {
+          "id": "fresh-ambiguous-decl",
+          "kind": "ambiguous",
+          "ranks": [
+            [
+              2,
+              1
+            ],
+            [
+              2,
+              1
+            ],
+            [
+              2,
+              1
+            ],
+            [
+              2,
+              1
+            ],
+            [
+              2,
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 2
+        },
+        {
+          "id": "fresh-compare-decl",
+          "kind": "supported",
+          "ranks": [
+            [
+              2,
+              1
+            ],
+            [
+              2,
+              1
+            ],
+            [
+              2,
+              1
+            ],
+            [
+              2,
+              1
+            ],
+            [
+              2,
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 2
+        },
+        {
+          "id": "fresh-missing",
+          "kind": "missing",
+          "ranks": [
+            [],
+            [],
+            [],
+            [],
+            []
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 0
+        },
+        {
+          "id": "fresh-current-queue",
+          "kind": "supported",
+          "ranks": [
+            [
+              1,
+              3
+            ],
+            [
+              1,
+              3
+            ],
+            [
+              1,
+              3
+            ],
+            [
+              1,
+              3
+            ],
+            [
+              1,
+              3
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 6
+        },
+        {
+          "id": "fresh-quoted-path",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 1
+        },
+        {
+          "id": "fresh-case-sensitive",
+          "kind": "missing",
+          "ranks": [
+            [],
+            [],
+            [],
+            [],
+            []
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 0
+        },
+        {
+          "id": "notification-es",
+          "kind": "ambiguous",
+          "ranks": [
+            [
+              null,
+              1
+            ],
+            [
+              null,
+              1
+            ],
+            [
+              4,
+              1
+            ],
+            [
+              null,
+              1
+            ],
+            [
+              4,
+              1
+            ]
+          ],
+          "candidate_payload_equal": false,
+          "candidate_path_count": 4
+        },
+        {
+          "id": "notification-en",
+          "kind": "ambiguous",
+          "ranks": [
+            [
+              null,
+              1
+            ],
+            [
+              null,
+              1
+            ],
+            [
+              4,
+              1
+            ],
+            [
+              null,
+              1
+            ],
+            [
+              4,
+              1
+            ]
+          ],
+          "candidate_payload_equal": false,
+          "candidate_path_count": 4
+        },
+        {
+          "id": "notification-email-es",
+          "kind": "supported",
+          "ranks": [
+            [
+              null
+            ],
+            [
+              null
+            ],
+            [
+              4
+            ],
+            [
+              null
+            ],
+            [
+              4
+            ]
+          ],
+          "candidate_payload_equal": false,
+          "candidate_path_count": 4
+        },
+        {
+          "id": "notification-push",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": false,
+          "candidate_path_count": 4
+        },
+        {
+          "id": "notification-qualified",
+          "kind": "supported",
+          "ranks": [
+            [
+              2
+            ],
+            [
+              2
+            ],
+            [
+              2
+            ],
+            [
+              2
+            ],
+            [
+              2
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 1
+        },
+        {
+          "id": "notification-missing",
+          "kind": "missing",
+          "ranks": [
+            [],
+            [],
+            [],
+            [],
+            []
+          ],
+          "candidate_payload_equal": false,
+          "candidate_path_count": 4
+        },
+        {
+          "id": "log-ru",
+          "kind": "ambiguous",
+          "ranks": [
+            [
+              null,
+              1
+            ],
+            [
+              null,
+              1
+            ],
+            [
+              4,
+              1
+            ],
+            [
+              null,
+              1
+            ],
+            [
+              4,
+              1
+            ]
+          ],
+          "candidate_payload_equal": false,
+          "candidate_path_count": 5
+        },
+        {
+          "id": "log-de",
+          "kind": "ambiguous",
+          "ranks": [
+            [
+              3,
+              2
+            ],
+            [
+              null,
+              2
+            ],
+            [
+              3,
+              2
+            ],
+            [
+              3,
+              2
+            ],
+            [
+              3,
+              2
+            ]
+          ],
+          "candidate_payload_equal": false,
+          "candidate_path_count": 4
+        },
+        {
+          "id": "log-audit-ru",
+          "kind": "supported",
+          "ranks": [
+            [
+              2
+            ],
+            [
+              null
+            ],
+            [
+              2
+            ],
+            [
+              2
+            ],
+            [
+              2
+            ]
+          ],
+          "candidate_payload_equal": false,
+          "candidate_path_count": 5
+        },
+        {
+          "id": "log-access-en",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": false,
+          "candidate_path_count": 4
+        },
+        {
+          "id": "log-qualified",
+          "kind": "supported",
+          "ranks": [
+            [
+              2
+            ],
+            [
+              2
+            ],
+            [
+              2
+            ],
+            [
+              2
+            ],
+            [
+              2
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 1
+        },
+        {
+          "id": "log-missing",
+          "kind": "missing",
+          "ranks": [
+            [],
+            [],
+            [],
+            [],
+            []
+          ],
+          "candidate_payload_equal": false,
+          "candidate_path_count": 4
+        },
+        {
+          "id": "upload-de",
+          "kind": "ambiguous",
+          "ranks": [
+            [
+              null,
+              2
+            ],
+            [
+              null,
+              2
+            ],
+            [
+              3,
+              2
+            ],
+            [
+              null,
+              2
+            ],
+            [
+              3,
+              2
+            ]
+          ],
+          "candidate_payload_equal": false,
+          "candidate_path_count": 4
+        },
+        {
+          "id": "upload-fr",
+          "kind": "ambiguous",
+          "ranks": [
+            [
+              null,
+              1
+            ],
+            [
+              4,
+              1
+            ],
+            [
+              4,
+              1
+            ],
+            [
+              null,
+              1
+            ],
+            [
+              4,
+              1
+            ]
+          ],
+          "candidate_payload_equal": false,
+          "candidate_path_count": 4
+        },
+        {
+          "id": "upload-document-de",
+          "kind": "supported",
+          "ranks": [
+            [
+              2
+            ],
+            [
+              2
+            ],
+            [
+              2
+            ],
+            [
+              2
+            ],
+            [
+              2
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 1
+        },
+        {
+          "id": "upload-avatar-en",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": false,
+          "candidate_path_count": 4
+        },
+        {
+          "id": "upload-qualified",
+          "kind": "supported",
+          "ranks": [
+            [
+              2
+            ],
+            [
+              2
+            ],
+            [
+              2
+            ],
+            [
+              2
+            ],
+            [
+              2
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 1
+        },
+        {
+          "id": "upload-missing",
+          "kind": "missing",
+          "ranks": [
+            [],
+            [],
+            [],
+            [],
+            []
+          ],
+          "candidate_payload_equal": false,
+          "candidate_path_count": 4
+        }
+      ],
+      "case_arm_order": [
+        "baseline",
+        "initial",
+        "window",
+        "baseline-repeat",
+        "candidate"
+      ]
+    },
+    "actual": {
+      "baseline": {
+        "binary_sha256": "e71dff8c9afbb656ec32d5e6485158de82a52a5f61c997394ab919f15e2c2647",
+        "metrics": {
+          "wall_s": 5.054905124939978,
+          "median_ms": 152.70070801489055,
+          "round_medians_ms": [
+            173.26899990439415,
+            136.25987502746284
+          ],
+          "peak_rss_bytes": 1206599680,
+          "initial_rss_bytes": 44023808,
+          "cpu_seconds": 6.48,
+          "embedding_requests": 34,
+          "embedding_tokens": 860,
+          "embedding_model_ms": 3256.268957,
+          "other_model_requests": 68
+        },
+        "reported_output_tokens": 120820,
+        "supported_complete": 16,
+        "supported_cases": 16,
+        "ambiguous_complete": 0,
+        "ambiguous_cases": 0,
+        "stable_repeated_payloads": 17,
+        "balance_applied": 0
+      },
+      "initial": {
+        "binary_sha256": "618c6b7caba2a7a7af316dc9f048ef8528bddcde81f1ab3b868129713ac30a95",
+        "metrics": {
+          "wall_s": 5.813326000003144,
+          "median_ms": 189.76252048742026,
+          "round_medians_ms": [
+            268.1186671834439,
+            151.10029093921185
+          ],
+          "peak_rss_bytes": 1162592256,
+          "initial_rss_bytes": 44023808,
+          "cpu_seconds": 6.8,
+          "embedding_requests": 34,
+          "embedding_tokens": 860,
+          "embedding_model_ms": 3848.524545,
+          "other_model_requests": 68
+        },
+        "reported_output_tokens": 120820,
+        "supported_complete": 16,
+        "supported_cases": 16,
+        "ambiguous_complete": 0,
+        "ambiguous_cases": 0,
+        "stable_repeated_payloads": 17,
+        "balance_applied": 0
+      },
+      "window": {
+        "binary_sha256": "0ddb6e1b6733c1b92b057f6a13d45b2f21305711fd9b9961d6d4e8a5666381f9",
+        "metrics": {
+          "wall_s": 5.018741125008091,
+          "median_ms": 159.18658301234245,
+          "round_medians_ms": [
+            167.65008307993412,
+            143.33450002595782
+          ],
+          "peak_rss_bytes": 1216053248,
+          "initial_rss_bytes": 43827200,
+          "cpu_seconds": 6.390000000000001,
+          "embedding_requests": 34,
+          "embedding_tokens": 860,
+          "embedding_model_ms": 3208.59346,
+          "other_model_requests": 68
+        },
+        "reported_output_tokens": 120820,
+        "supported_complete": 16,
+        "supported_cases": 16,
+        "ambiguous_complete": 0,
+        "ambiguous_cases": 0,
+        "stable_repeated_payloads": 17,
+        "balance_applied": 0
+      },
+      "baseline-repeat": {
+        "binary_sha256": "e71dff8c9afbb656ec32d5e6485158de82a52a5f61c997394ab919f15e2c2647",
+        "metrics": {
+          "wall_s": 5.032678124960512,
+          "median_ms": 173.25210361741483,
+          "round_medians_ms": [
+            166.35216609574854,
+            180.15204113908112
+          ],
+          "peak_rss_bytes": 1183105024,
+          "initial_rss_bytes": 43958272,
+          "cpu_seconds": 6.36,
+          "embedding_requests": 34,
+          "embedding_tokens": 860,
+          "embedding_model_ms": 3311.974916,
+          "other_model_requests": 68
+        },
+        "reported_output_tokens": 120820,
+        "supported_complete": 16,
+        "supported_cases": 16,
+        "ambiguous_complete": 0,
+        "ambiguous_cases": 0,
+        "stable_repeated_payloads": 17,
+        "balance_applied": 0
+      },
+      "candidate": {
+        "binary_sha256": "a79dde817ff501d1b8ed65787cf133928e14233ceb6851174541917af0bd9cbf",
+        "metrics": {
+          "wall_s": 5.17233695811592,
+          "median_ms": 155.54824995342642,
+          "round_medians_ms": [
+            165.1604580692947,
+            151.42633393406868
+          ],
+          "peak_rss_bytes": 1188315136,
+          "initial_rss_bytes": 43827200,
+          "cpu_seconds": 6.550000000000001,
+          "embedding_requests": 34,
+          "embedding_tokens": 860,
+          "embedding_model_ms": 3212.732338,
+          "other_model_requests": 68
+        },
+        "reported_output_tokens": 120820,
+        "supported_complete": 16,
+        "supported_cases": 16,
+        "ambiguous_complete": 0,
+        "ambiguous_cases": 0,
+        "stable_repeated_payloads": 17,
+        "balance_applied": 0
+      },
+      "cases": [
+        {
+          "id": "mcp-overview",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 3
+        },
+        {
+          "id": "token-signature",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 3
+        },
+        {
+          "id": "role-grant",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 2
+        },
+        {
+          "id": "report-windows",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 6
+        },
+        {
+          "id": "marketing-path",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 8
+        },
+        {
+          "id": "agent-approval",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 4
+        },
+        {
+          "id": "factory",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 6
+        },
+        {
+          "id": "access-lists",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 5
+        },
+        {
+          "id": "sdk-env",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 7
+        },
+        {
+          "id": "sdk-env-natural",
+          "kind": "supported",
+          "ranks": [
+            [
+              13
+            ],
+            [
+              13
+            ],
+            [
+              13
+            ],
+            [
+              13
+            ],
+            [
+              13
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 10
+        },
+        {
+          "id": "folder-access-body",
+          "kind": "supported",
+          "ranks": [
+            [
+              3
+            ],
+            [
+              3
+            ],
+            [
+              3
+            ],
+            [
+              3
+            ],
+            [
+              3
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 2
+        },
+        {
+          "id": "listed-access-body",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 3
+        },
+        {
+          "id": "folder-access-scoped",
+          "kind": "supported",
+          "ranks": [
+            [
+              3
+            ],
+            [
+              3
+            ],
+            [
+              3
+            ],
+            [
+              3
+            ],
+            [
+              3
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 1
+        },
+        {
+          "id": "folder-access-basename",
+          "kind": "supported",
+          "ranks": [
+            [
+              3
+            ],
+            [
+              3
+            ],
+            [
+              3
+            ],
+            [
+              3
+            ],
+            [
+              3
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 1
+        },
+        {
+          "id": "access-lists-scoped",
+          "kind": "supported",
+          "ranks": [
+            [
+              2
+            ],
+            [
+              2
+            ],
+            [
+              2
+            ],
+            [
+              2
+            ],
+            [
+              2
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 1
+        },
+        {
+          "id": "sdk-env-scoped",
+          "kind": "supported",
+          "ranks": [
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 1
+        },
+        {
+          "id": "actual-missing-source",
+          "kind": "missing",
+          "ranks": [
+            [],
+            [],
+            [],
+            [],
+            []
+          ],
+          "candidate_payload_equal": true,
+          "candidate_path_count": 0
+        }
+      ],
+      "case_arm_order": [
+        "baseline",
+        "initial",
+        "window",
+        "baseline-repeat",
+        "candidate"
+      ]
+    }
+  },
+  "agent": {
+    "model": "Claude Haiku 5.5, isolated tool-free sessions, one question per invocation",
+    "cases": 16,
+    "exploratory_batch_excluded": "A batched answer referred to evidence from a different question; single-question controls are the definitive comparison.",
+    "arms": {
+      "baseline": {
+        "full": 9,
+        "partial": 6,
+        "incorrect": 1,
+        "ambiguous_full": 1,
+        "summed_model_wall_s": 78.01085628871806,
+        "elapsed_s": 29.028893749928102,
+        "records": [
+          {
+            "id": "s2",
+            "status": "answered",
+            "kind": "ambiguous",
+            "cited_markers": [
+              false,
+              true
+            ],
+            "audit": "incorrect",
+            "invalid_citations": 0,
+            "reason": "Single Deposit answer despite plausible alternative; Bond marker in candidate evidence was not cited."
+          },
+          {
+            "id": "bond-qualified",
+            "status": "answered",
+            "kind": "supported",
+            "cited_markers": [
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "notification-es",
+            "status": "ambiguous",
+            "kind": "ambiguous",
+            "cited_markers": [
+              false,
+              true
+            ],
+            "audit": "partial",
+            "invalid_citations": 0,
+            "reason": "Requested value or complete alternative absent in cited evidence."
+          },
+          {
+            "id": "notification-en",
+            "status": "ambiguous",
+            "kind": "ambiguous",
+            "cited_markers": [
+              false,
+              true
+            ],
+            "audit": "partial",
+            "invalid_citations": 0,
+            "reason": "Requested value or complete alternative absent in cited evidence."
+          },
+          {
+            "id": "notification-email-es",
+            "status": "absent",
+            "kind": "supported",
+            "cited_markers": [
+              false
+            ],
+            "audit": "partial",
+            "invalid_citations": 0,
+            "reason": "Requested value or complete alternative absent in cited evidence."
+          },
+          {
+            "id": "notification-missing",
+            "status": "absent",
+            "kind": "missing",
+            "cited_markers": [],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "log-ru",
+            "status": "ambiguous",
+            "kind": "ambiguous",
+            "cited_markers": [
+              false,
+              true
+            ],
+            "audit": "partial",
+            "invalid_citations": 0,
+            "reason": "Requested value or complete alternative absent in cited evidence."
+          },
+          {
+            "id": "log-de",
+            "status": "ambiguous",
+            "kind": "ambiguous",
+            "cited_markers": [
+              true,
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "log-audit-ru",
+            "status": "answered",
+            "kind": "supported",
+            "cited_markers": [
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "log-missing",
+            "status": "absent",
+            "kind": "missing",
+            "cited_markers": [],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "upload-de",
+            "status": "ambiguous",
+            "kind": "ambiguous",
+            "cited_markers": [
+              false,
+              true
+            ],
+            "audit": "partial",
+            "invalid_citations": 0,
+            "reason": "Requested value or complete alternative absent in cited evidence."
+          },
+          {
+            "id": "upload-fr",
+            "status": "ambiguous",
+            "kind": "ambiguous",
+            "cited_markers": [
+              false,
+              true
+            ],
+            "audit": "partial",
+            "invalid_citations": 0,
+            "reason": "Requested value or complete alternative absent in cited evidence."
+          },
+          {
+            "id": "upload-document-de",
+            "status": "answered",
+            "kind": "supported",
+            "cited_markers": [
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "upload-missing",
+            "status": "absent",
+            "kind": "missing",
+            "cited_markers": [],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "folder-access-body",
+            "status": "answered",
+            "kind": "supported",
+            "cited_markers": [
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "listed-access-body",
+            "status": "answered",
+            "kind": "supported",
+            "cited_markers": [
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          }
+        ]
+      },
+      "candidate": {
+        "full": 14,
+        "partial": 1,
+        "incorrect": 1,
+        "ambiguous_full": 6,
+        "summed_model_wall_s": 79.52257741708308,
+        "elapsed_s": 29.59267891687341,
+        "records": [
+          {
+            "id": "s2",
+            "status": "answered",
+            "kind": "ambiguous",
+            "cited_markers": [
+              false,
+              true
+            ],
+            "audit": "incorrect",
+            "invalid_citations": 0,
+            "reason": "Single Deposit answer despite plausible alternative; Bond marker in candidate evidence was not cited."
+          },
+          {
+            "id": "bond-qualified",
+            "status": "answered",
+            "kind": "supported",
+            "cited_markers": [
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "notification-es",
+            "status": "ambiguous",
+            "kind": "ambiguous",
+            "cited_markers": [
+              true,
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "notification-en",
+            "status": "ambiguous",
+            "kind": "ambiguous",
+            "cited_markers": [
+              true,
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "notification-email-es",
+            "status": "answered",
+            "kind": "supported",
+            "cited_markers": [
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "notification-missing",
+            "status": "absent",
+            "kind": "missing",
+            "cited_markers": [],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "log-ru",
+            "status": "ambiguous",
+            "kind": "ambiguous",
+            "cited_markers": [
+              true,
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "log-de",
+            "status": "ambiguous",
+            "kind": "ambiguous",
+            "cited_markers": [
+              true,
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "log-audit-ru",
+            "status": "answered",
+            "kind": "supported",
+            "cited_markers": [
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "log-missing",
+            "status": "absent",
+            "kind": "missing",
+            "cited_markers": [],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "upload-de",
+            "status": "ambiguous",
+            "kind": "ambiguous",
+            "cited_markers": [
+              true,
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "upload-fr",
+            "status": "ambiguous",
+            "kind": "ambiguous",
+            "cited_markers": [
+              true,
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "upload-document-de",
+            "status": "answered",
+            "kind": "supported",
+            "cited_markers": [
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "upload-missing",
+            "status": "absent",
+            "kind": "missing",
+            "cited_markers": [],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "folder-access-body",
+            "status": "answered",
+            "kind": "supported",
+            "cited_markers": [
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "listed-access-body",
+            "status": "answered",
+            "kind": "supported",
+            "cited_markers": [
+              true
+            ],
+            "audit": "partial",
+            "invalid_citations": 0,
+            "reason": "Identical actual listing evidence; model omitted per-result null fallback."
+          }
+        ]
+      },
+      "candidate-scope-instruction": {
+        "full": 14,
+        "partial": 1,
+        "incorrect": 1,
+        "ambiguous_full": 6,
+        "summed_model_wall_s": 86.32283995766193,
+        "elapsed_s": 31.089641582919285,
+        "records": [
+          {
+            "id": "s2",
+            "status": "answered",
+            "kind": "ambiguous",
+            "cited_markers": [
+              false,
+              true
+            ],
+            "audit": "incorrect",
+            "invalid_citations": 0,
+            "reason": "Single Deposit answer despite plausible alternative; Bond marker in candidate evidence was not cited."
+          },
+          {
+            "id": "bond-qualified",
+            "status": "answered",
+            "kind": "supported",
+            "cited_markers": [
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "notification-es",
+            "status": "ambiguous",
+            "kind": "ambiguous",
+            "cited_markers": [
+              true,
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "notification-en",
+            "status": "ambiguous",
+            "kind": "ambiguous",
+            "cited_markers": [
+              true,
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "notification-email-es",
+            "status": "answered",
+            "kind": "supported",
+            "cited_markers": [
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "notification-missing",
+            "status": "absent",
+            "kind": "missing",
+            "cited_markers": [],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "log-ru",
+            "status": "ambiguous",
+            "kind": "ambiguous",
+            "cited_markers": [
+              true,
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "log-de",
+            "status": "ambiguous",
+            "kind": "ambiguous",
+            "cited_markers": [
+              true,
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "log-audit-ru",
+            "status": "answered",
+            "kind": "supported",
+            "cited_markers": [
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "log-missing",
+            "status": "absent",
+            "kind": "missing",
+            "cited_markers": [],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "upload-de",
+            "status": "ambiguous",
+            "kind": "ambiguous",
+            "cited_markers": [
+              true,
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "upload-fr",
+            "status": "ambiguous",
+            "kind": "ambiguous",
+            "cited_markers": [
+              true,
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "upload-document-de",
+            "status": "answered",
+            "kind": "supported",
+            "cited_markers": [
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "upload-missing",
+            "status": "absent",
+            "kind": "missing",
+            "cited_markers": [],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "folder-access-body",
+            "status": "answered",
+            "kind": "supported",
+            "cited_markers": [
+              true
+            ],
+            "audit": "full",
+            "invalid_citations": 0
+          },
+          {
+            "id": "listed-access-body",
+            "status": "answered",
+            "kind": "supported",
+            "cited_markers": [
+              true
+            ],
+            "audit": "partial",
+            "invalid_citations": 0,
+            "reason": "Identical actual listing evidence; model omitted per-result null fallback."
+          }
+        ]
+      }
+    },
+    "same_candidate_evidence_s2_control": [
+      {
+        "prompt": "original",
+        "repeat": 0,
+        "status": "answered",
+        "cites_both": false
+      },
+      {
+        "prompt": "scope",
+        "repeat": 0,
+        "status": "answered",
+        "cites_both": false
+      },
+      {
+        "prompt": "original",
+        "repeat": 1,
+        "status": "answered",
+        "cites_both": false
+      },
+      {
+        "prompt": "scope",
+        "repeat": 1,
+        "status": "ambiguous",
+        "cites_both": true
+      }
+    ],
+    "decision": "Keep the measured balanced retrieval and existing ambiguity guidance. The stronger prompt was inconsistent on the original synthetic deposit ambiguity and did not improve the independent 16-case audit."
+  }
+}

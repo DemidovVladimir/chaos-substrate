@@ -84,3 +84,5 @@ independent repetitions using identical evidence (two per prompt) confirmed
 that ambiguity instructions alone did not recover the missing alternative.
 Unqualified entity discovery remains open; explicitly qualifying the file
 retrieves the intended evidence in this study.
+
+The [underspecified-question evidence allocator](entity-discovery.md) handles close-ranked partitioned implementations when the user has not supplied a source identity.
