@@ -50,7 +50,7 @@ ask for scope or provide clearly identified alternatives. For truncated evidence
 source line range and qualify the source if more implementation is needed. For the
 optional bounded workflow, set `follow_up_hint: true` on the first feature call;
 follow the [agent task policy](docs/agent-followup.md) to qualify one incomplete
-source, ask which entity is intended, or abstain. See [source-qualified retrieval](docs/source-scope.md) and [evidence allocation](docs/entity-discovery.md).
+source, ask which entity is intended, or abstain. If an `Implementation leads:` warning appears, start the focused follow-up with its relevant exact declaration names and the missing behavior. See [implementation discovery](docs/implementation-leads.md), [source-qualified retrieval](docs/source-scope.md) and [evidence allocation](docs/entity-discovery.md).
 After an upgrade that changes extraction, `reindex --force` every repo (the delta skips unchanged files).
 Bump `INDEXABLE_RULES_VERSION` (`src/domain/model.rs`) with any change to which paths are indexable.
 Validate: `cargo fmt --check && cargo test && cargo clippy --all-targets -- -D warnings`.

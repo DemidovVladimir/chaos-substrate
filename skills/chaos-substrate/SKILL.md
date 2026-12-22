@@ -62,12 +62,13 @@ Prefer MCP tools when available; the CLI subcommands take the same arguments.
 
 ## Bounded feature-answer workflow
 
-Use this policy in the active agent task context for source-backed code questions. Make the first `chaos_feature` query with the user's question, repository, normal budget, `persist: false`, and `follow_up_hint: true`. The optional `Source follow-up:` warning names a competitive implementation whose evidence is incomplete. It does not perform a lookup.
+Use this policy in the active agent task context for source-backed code questions. Make the first `chaos_feature` query with the user's question, repository, normal budget, `persist: false`, and `follow_up_hint: true`. The optional `Source follow-up:` warning names a competitive implementation whose evidence is incomplete. An `Implementation leads:` warning lists up to three indexed source declarations when documentation led the first retrieval. Neither warning makes a second feature request.
 
 - If the code establishes the requested source and value, answer with exact source citations.
 - If different plausible source entities have distinct values and the request leaves the identity open, report each scoped value and ask which applies. Do not infer intent from retrieval rank or translated common nouns. A file name, identifier or error message alone cannot establish business meaning.
 - If the warning names a competing path and you would choose a single value from another source while excluding it, inspect the warned exact path once for the missing use or condition before deciding, unless the user identified the exact source or clearly distinguished the entity. If both relevant values are already grounded, clarify scope directly.
 - If relevant evidence covers the wrong operation or lacks the requested implementation, make one focused follow-up on the missing property, action, or symbol. Prefer precise source identifiers and a repository-relative path when known. If a qualified long body is truncated before a necessary return or condition, use at most twice the initial budget (bounded by 16000) for that exact-path lookup. Use the initial budget for smaller lookups. Leave `follow_up_hint` false on a follow-up.
+- If `Implementation leads:` identifies relevant declarations and the question requires executable behavior, begin the one permitted follow-up question with those exact symbol names, then ask about the missing condition, return or rule. Keep the lead names before public operations and other identifiers so they fit the four-declaration anchor limit. Use twice the initial budget when several implementations need verification. Documentation can answer a documented-policy question directly.
 - A warning that the explicitly requested source is absent is sufficient to abstain. Stop after at most two feature calls. Cite precise snippets and paths, including the qualification or missing implementation where material.
 
 ### Authorization and source-range citations (optional)
@@ -76,7 +77,7 @@ For authorization questions with an unspecified resource or operation type, iden
 
 For source references, cite the exact returned `excerpts[].path` and `excerpts[].lines`. Copy the range as returned. Prefer the actual executable decision excerpt and identify any documented-only claims. If the user asks for a verbatim quotation, use the existing exact quote policy. An explicit missing path ends the lookup; cite its exact warning. This optional source-range mode gave 0 invalid citations out of 38 versus 2 out of 61 for the quotation workflow on 13 actual cases, with 11 versus 10 full answers. It carries the measured agent token and latency costs and does not validate verbatim quotes. See `docs/agent-citation-authority.md`.
 
-The measured workflow is an explicit agent-task policy. MCP server instructions alone were less consistent in the agent comparison. See `docs/agent-followup.md` for the evidence audit and the measured limits.
+The measured workflow is an explicit agent-task policy. MCP server instructions alone were less consistent in the agent comparison. See `docs/agent-followup.md` and `docs/implementation-leads.md` for the evidence audits and measured limits.
 
 
 ## Tools
@@ -159,7 +160,7 @@ CDK app runs shows no resolver; it is never guessed.
 | `project` | string | chaos.toml for `repos`/`all_repos` (CLI global `--project`) |
 | `budget_tokens` | integer | default 6000, min 1000, max 16000; across repos, split evenly (≥ 1000 each) (CLI `--budget`) |
 | `persist` | boolean | default `true` (CLI `--no-persist`) |
-| `follow_up_hint` | boolean | default `false`; surface an incomplete competitive source path (CLI `--follow-up-hint`) |
+| `follow_up_hint` | boolean | default `false`; surface incomplete competitive paths or indexed declaration leads from documentation (CLI `--follow-up-hint`) |
 | `entry` | string | GraphQL field to start from: `Mutation.createLab` or `createLab` (CLI `--entry`) |
 
 Return fields: `features[]` (`id`, `label`, `score`, `summary`, `files`), `excerpts[]` (`path`,

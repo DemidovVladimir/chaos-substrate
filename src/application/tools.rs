@@ -57,7 +57,7 @@ pub fn tools() -> Vec<ToolSpec> {
                 "project": {"type": "string", "description": "Path to chaos.toml for `repos`/`all_repos`. Default: nearest ancestor of the current directory."},
                 "budget_tokens": {"type": "integer", "default": 6000, "minimum": 1000, "maximum": 16000, "description": "Across repos, the total split evenly between them (at least 1000 each)."},
                 "persist": {"type": "boolean", "default": true},
-                "follow_up_hint": {"type":"boolean", "default":false, "description":"Return an optional exact-path lead for incomplete competitive source evidence. Does not perform another lookup or alter code excerpts."},
+                "follow_up_hint": {"type":"boolean", "default":false, "description":"Return optional exact-path and indexed declaration leads for incomplete source evidence. A documentation-led response may query nearby declarations. This leaves code excerpts unchanged and makes no second feature request."},
                 "entry": {"type": "string", "description": "GraphQL field to start from: a coordinate (Mutation.createLab) or a root field name (createLab). The answer leads with its SDL, resolver registration, resolver code, the calls behind it (up to 3 hops) and the operations and hooks that call it. A coordinate written in the question is picked up without this."}
             }, "required": ["question"]}),
         },

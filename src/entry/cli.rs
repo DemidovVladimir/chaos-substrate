@@ -97,7 +97,7 @@ pub enum Command {
         /// Do not persist the answer as a page.
         #[arg(long)]
         no_persist: bool,
-        /// Return an optional exact-path lead for incomplete competing evidence.
+        /// Return optional exact-path and indexed declaration leads for incomplete evidence.
         #[arg(long)]
         follow_up_hint: bool,
         /// Print JSON instead of markdown.
