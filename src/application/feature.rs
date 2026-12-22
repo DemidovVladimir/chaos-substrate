@@ -2056,6 +2056,59 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn close_ranked_source_parts_preserve_alternative_under_fixed_budget() {
+        let mut short = hit(chunk(30, Some(300), 100, 40), 0.95);
+        short.chunk.body = "fn push_attempts() -> usize { 3 }".into();
+        let mut parts = Vec::new();
+        for (index, start) in [1, 61, 121].into_iter().enumerate() {
+            let mut part = chunk(40 + index as u128, Some(400), 101, 0);
+            part.kind = ChunkKind::Part;
+            part.line_start = Some(start);
+            part.line_end = Some(start + 59);
+            part.body = (0..60)
+                .map(|line| {
+                    if index == 2 && line == 33 {
+                        "let email_attempts = 7;\n".to_string()
+                    } else {
+                        format!("state = state.saturating_add({line}); // notification delivery retry accounting\n")
+                    }
+                })
+                .collect();
+            parts.push(hit(part, 0.90 - index as f32 * 0.02));
+        }
+        let script = Script {
+            semantic: std::iter::once(short).chain(parts).collect(),
+            nodes: vec![
+                node(300, 100, NodeKind::Function, "push_attempts"),
+                node(400, 101, NodeKind::Function, "email_attempts"),
+            ],
+            ..Default::default()
+        };
+        let out = run(
+            &script,
+            &MemPages::default(),
+            FeatureRequest {
+                budget_tokens: 2000,
+                persist: false,
+                ..FeatureRequest::new("¿Cuántos intentos admite la entrega de notificaciones?")
+            },
+        )
+        .await;
+        assert!(out
+            .excerpts
+            .iter()
+            .any(|e| e.path == "src/f100.rs" && e.code.contains("{ 3 }")));
+        let alternative = out
+            .excerpts
+            .iter()
+            .find(|e| e.path == "src/f101.rs" && e.code.contains("email_attempts = 7"))
+            .expect("near-ranked later implementation part should remain visible");
+        assert!(alternative.code_truncated);
+        assert!(alternative.lines[0] <= 154 && alternative.lines[1] >= 154);
+        assert!(out.tokens_used <= 2000);
+    }
+
+    #[tokio::test]
     async fn routing_applies_floor_and_minimum() {
         let script = Script {
             communities: vec![
