@@ -606,6 +606,96 @@ fn preceding_file_parts(
         .collect()
 }
 
+// Limit diversity to a single competitive file, at most three non-overlapping
+// long parts in the leading fused candidates. Exact anchors and named-file
+// allocation retain their established order and budget.
+const PART_LOOKAHEAD: usize = 10;
+const PART_SCORE_RATIO: f32 = 0.85;
+const PART_GROUP_MAX: usize = 3;
+
+fn overlap_parts(a: &Chunk, b: &Chunk) -> bool {
+    let (Some(a_start), Some(a_end), Some(b_start), Some(b_end)) =
+        (a.line_start, a.line_end, b.line_start, b.line_end)
+    else {
+        return false;
+    };
+    let overlap = a_end.min(b_end) - a_start.max(b_start) + 1;
+    let shorter = (a_end - a_start + 1).min(b_end - b_start + 1);
+    shorter > 0 && overlap.max(0) * 5 >= shorter * 4
+}
+
+fn balance_source_parts(
+    fused: &mut [fusion::Fused],
+    hits: &HashMap<Uuid, Hit>,
+    budget_tokens: usize,
+) -> HashMap<Uuid, usize> {
+    let part_candidates: Vec<_> = fused
+        .iter()
+        .take(PART_LOOKAHEAD)
+        .filter_map(|f| {
+            let hit = hits.get(&f.key)?;
+            (hit.chunk.kind == ChunkKind::Part
+                && hit.chunk.body.len() >= 2 * budget::MIN_CLIP_CHARS
+                && matches!(
+                    Language::from_path(&hit.path),
+                    Some(
+                        Language::Rust
+                            | Language::TypeScript
+                            | Language::JavaScript
+                            | Language::Python
+                            | Language::Solidity
+                    )
+                ))
+            .then_some((f, hit))
+        })
+        .collect();
+    let mut seen_files = HashSet::new();
+    for (first, hit) in &part_candidates {
+        if !seen_files.insert(hit.path.as_str()) {
+            continue;
+        }
+        // Competing code in another file justifies keeping evidence from
+        // more than one part of this similarly ranked implementation.
+        if !fused.iter().take(PART_LOOKAHEAD).any(|f| {
+            f.score >= first.score * PART_SCORE_RATIO
+                && hits.get(&f.key).is_some_and(|other| {
+                    other.path != hit.path && other.chunk.kind != ChunkKind::FileHead
+                })
+        }) {
+            continue;
+        }
+        let mut selected = Vec::<&Hit>::new();
+        let mut deferred = HashSet::new();
+        for (candidate, part) in &part_candidates {
+            if part.path != hit.path || candidate.score < first.score * PART_SCORE_RATIO {
+                continue;
+            }
+            if selected
+                .iter()
+                .any(|previous| overlap_parts(&part.chunk, &previous.chunk))
+            {
+                deferred.insert(candidate.key);
+            } else if selected.len() < PART_GROUP_MAX {
+                selected.push(part);
+            }
+        }
+        let total: usize = selected
+            .iter()
+            .map(|h| h.chunk.body.len() + h.chunk.header.len())
+            .sum();
+        let excerpt_chars = budget_tokens * budget::CHARS_PER_TOKEN * 7 / 10;
+        if selected.len() < 2 || total <= excerpt_chars {
+            continue;
+        }
+        let cap = (budget_tokens * budget::CHARS_PER_TOKEN * 3 / 5 / selected.len())
+            .max(budget::MIN_CLIP_CHARS);
+        let limits: HashMap<_, _> = selected.iter().map(|part| (part.chunk.id, cap)).collect();
+        fused.sort_by_key(|f| deferred.contains(&f.key));
+        return limits;
+    }
+    HashMap::new()
+}
+
 async fn retrieve(
     deps: &Deps<'_>,
     repo: &Repo,
@@ -1004,6 +1094,26 @@ pub async fn feature(
     } else {
         HashSet::new()
     };
+    let balanced_parts = if anchor_hits.is_empty()
+        && entry.is_none()
+        && req.entry.is_none()
+        && source_scope.is_none()
+        && file_bodies.is_empty()
+    {
+        balance_source_parts(&mut fused, &hit_by_chunk, budget_tokens)
+    } else {
+        HashMap::new()
+    };
+    if !balanced_parts.is_empty() {
+        provenance.push(Breadcrumb::new(
+            source::CODE_INDEX,
+            "balanced-parts",
+            format!(
+                "{} similarly ranked implementation parts share the excerpt budget",
+                balanced_parts.len()
+            ),
+        ));
+    }
     let others: Vec<Uuid> = {
         let mut v: Vec<Uuid> = edges
             .iter()
@@ -1265,7 +1375,12 @@ pub async fn feature(
         .iter()
         .map(|r| Item {
             header_chars: r.chunk.header.len(),
-            body_chars: r.chunk.body.len() + 1,
+            body_chars: (r.chunk.body.len() + 1).min(
+                balanced_parts
+                    .get(&r.chunk.id)
+                    .copied()
+                    .unwrap_or(usize::MAX),
+            ),
         })
         .collect();
     let graph_chars: usize = graph.iter().map(edge_cost).sum::<usize>()
@@ -1293,17 +1408,44 @@ pub async fn feature(
     let mut excerpts = Vec::with_capacity(packed.excerpts.len());
     for (i, mode) in &packed.excerpts {
         let r = &raws[*i];
-        let (code, truncated) = match mode {
-            ExcerptMode::Full => (format!("{}\n{}", r.chunk.header, r.chunk.body), false),
-            ExcerptMode::Clipped(n) => (
-                format!(
-                    "{}\n{}",
-                    r.chunk.header,
-                    budget::clip_at_line(&r.chunk.body, *n)
+        let mut lines = [
+            r.chunk.line_start.unwrap_or(0),
+            r.chunk.line_end.unwrap_or(0),
+        ];
+        let planned = balanced_parts.get(&r.chunk.id).copied();
+        let window_chars = match mode {
+            ExcerptMode::Full => planned.filter(|cap| *cap < r.chunk.body.len() + 1),
+            ExcerptMode::Clipped(n) => planned.map(|cap| cap.min(*n)),
+            ExcerptMode::HeaderOnly => None,
+        };
+        let (code, truncated) = if let Some(cap) = window_chars {
+            // Source body ranges can be validated before emitting a shifted
+            // contiguous excerpt. Other layouts keep ordinary prefix clipping.
+            let body_lines = r.chunk.body.lines().count();
+            let text = if lines[0] > 0 && lines[1] - lines[0] + 1 == body_lines as i32 {
+                let window = budget::focus_window(&r.chunk.body, &question, cap.saturating_sub(1));
+                lines = [
+                    lines[0] + window.first_line as i32,
+                    lines[0] + window.last_line as i32,
+                ];
+                window.text
+            } else {
+                budget::clip_at_line(&r.chunk.body, cap.saturating_sub(1))
+            };
+            (format!("{}\n{}", r.chunk.header, text), true)
+        } else {
+            match mode {
+                ExcerptMode::Full => (format!("{}\n{}", r.chunk.header, r.chunk.body), false),
+                ExcerptMode::Clipped(n) => (
+                    format!(
+                        "{}\n{}",
+                        r.chunk.header,
+                        budget::clip_at_line(&r.chunk.body, *n)
+                    ),
+                    true,
                 ),
-                true,
-            ),
-            ExcerptMode::HeaderOnly => (r.chunk.header.clone(), true),
+                ExcerptMode::HeaderOnly => (r.chunk.header.clone(), true),
+            }
         };
         let node = r.chunk.node_id.and_then(|n| node_by_id.get(&n));
         let path = r
@@ -1319,10 +1461,7 @@ pub async fn feature(
                 .map(|n| n.kind.as_str().to_string())
                 .unwrap_or_else(|| r.chunk.kind.as_str().to_string()),
             path,
-            lines: [
-                r.chunk.line_start.unwrap_or(0),
-                r.chunk.line_end.unwrap_or(0),
-            ],
+            lines,
             score: r.score,
             why: r.why.clone(),
             code,
@@ -1394,12 +1533,25 @@ pub async fn feature(
                 .join("\n")
         )
     };
+    let balanced_key = if balanced_parts.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\nbalanced-parts-v1:{}",
+            raws.iter()
+                .filter_map(|r| balanced_parts
+                    .get(&r.chunk.id)
+                    .map(|cap| format!("{}:{cap}", r.chunk.content_hash)))
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
+    };
     let scope_key = source_scope
         .as_ref()
         .map(|scope| format!("\nsource-scope:{}", scope.paths.join("\n")))
         .unwrap_or_default();
     let content_hash = hash::sha256_hex(&format!(
-        "{question}\n{}{entry_key}{file_key}{scope_key}",
+        "{question}\n{}{entry_key}{file_key}{scope_key}{balanced_key}",
         hashes.join("\n")
     ));
 

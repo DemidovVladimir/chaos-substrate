@@ -118,6 +118,79 @@ pub fn clip_at_line(body: &str, max_chars: usize) -> &str {
     }
 }
 
+/// A contiguous window of an indexed source part. Line offsets are relative
+/// to the original body, with inclusive end. No generated code enters it.
+pub struct SourceWindow<'a> {
+    pub text: &'a str,
+    pub first_line: usize,
+    pub last_line: usize,
+}
+
+/// Prefer a bounded window containing distinctive code identifiers when
+/// sharing the budget between similarly ranked source parts. Repeated
+/// statements and comments have little influence on the selected window.
+pub fn focus_window<'a>(body: &'a str, question: &str, max_chars: usize) -> SourceWindow<'a> {
+    use std::collections::{HashMap, HashSet};
+    fn terms(text: &str) -> HashSet<String> {
+        text.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .filter(|word| word.len() >= 2 && word.chars().any(char::is_alphabetic))
+            .map(str::to_lowercase)
+            .collect()
+    }
+    let query = terms(question);
+    let lines: Vec<_> = body.split_inclusive('\n').collect();
+    let tokens: Vec<_> = lines
+        .iter()
+        .map(|line| terms(line.split_once("//").map_or(line, |(code, _)| code)))
+        .collect();
+    let mut frequencies = HashMap::new();
+    for line in &tokens {
+        for term in line {
+            *frequencies.entry(term).or_insert(0usize) += 1;
+        }
+    }
+    let weights: Vec<usize> = tokens
+        .iter()
+        .map(|line| {
+            line.iter()
+                .map(|term| 1024 / frequencies[term] + usize::from(query.contains(term)) * 4096)
+                .sum()
+        })
+        .collect();
+    let mut offsets = Vec::with_capacity(lines.len() + 1);
+    offsets.push(0usize);
+    for line in lines {
+        offsets.push(offsets.last().unwrap() + line.len());
+    }
+    let mut first = 0usize;
+    let mut weight = 0usize;
+    let mut best: Option<(usize, usize, usize)> = None;
+    for (last, line_weight) in weights.iter().enumerate() {
+        weight += line_weight;
+        while first <= last && offsets[last + 1] - offsets[first] > max_chars {
+            weight -= weights[first];
+            first += 1;
+        }
+        if first <= last && best.is_none_or(|(_, _, score)| weight > score) {
+            best = Some((first, last, weight));
+        }
+    }
+    if let Some((first, last, _)) = best {
+        SourceWindow {
+            text: &body[offsets[first]..offsets[last + 1]],
+            first_line: first,
+            last_line: last,
+        }
+    } else {
+        let text = clip_at_line(body, max_chars);
+        SourceWindow {
+            text,
+            first_line: 0,
+            last_line: text.lines().count().saturating_sub(1),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
