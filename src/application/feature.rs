@@ -75,7 +75,7 @@ pub struct FeatureRequest {
     /// Clamped to `MIN_BUDGET..=MAX_BUDGET`.
     pub budget_tokens: usize,
     pub persist: bool,
-    /// Opt into a bounded source-follow-up lead for incomplete competing evidence.
+    /// Opt into bounded path and declaration leads for incomplete source evidence.
     pub follow_up_hint: bool,
     /// GraphQL field to start from: a coordinate (`Mutation.createLab`) or a
     /// root field name (`createLab`). A coordinate in the question anchors
