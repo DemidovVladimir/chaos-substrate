@@ -1,6 +1,7 @@
 //! Audit a normalized, private inventory of agent MCP registrations.
 use anyhow::{ensure, Context, Result};
 use serde::Deserialize;
+use std::collections::BTreeSet;
 use std::path::Path;
 
 #[derive(Debug, Deserialize)]
@@ -19,8 +20,58 @@ struct Registration {
     env_keys: Vec<String>,
 }
 
-fn audit(_inventory: &Inventory) -> Vec<String> {
-    Vec::new()
+fn audit(inventory: &Inventory) -> Vec<String> {
+    let mut violations = Vec::new();
+    let mut expected_keys = BTreeSet::new();
+    if inventory.expected.is_empty() {
+        violations.push("no required registrations specified".into());
+    }
+    for expected in &inventory.expected {
+        let key = (&expected.client, &expected.server);
+        let label = format!("{}/{}", key.0, key.1);
+        if !expected_keys.insert(key) {
+            violations.push(format!("{label}: duplicate expectation"));
+            continue;
+        }
+        if !expected.enabled {
+            violations.push(format!("{label}: expectation must be enabled"));
+        }
+        let mut matches = inventory
+            .actual
+            .iter()
+            .filter(|actual| (&actual.client, &actual.server) == key);
+        let Some(actual) = matches.next() else {
+            violations.push(format!("{label}: missing"));
+            continue;
+        };
+        if matches.next().is_some() {
+            violations.push(format!("{label}: duplicate observation"));
+            continue;
+        }
+        if !actual.enabled {
+            violations.push(format!("{label}: disabled"));
+        }
+        if actual.command != expected.command {
+            violations.push(format!("{label}: command differs"));
+        }
+        if actual.args != expected.args {
+            violations.push(format!("{label}: arguments differ"));
+        }
+        let actual_env: BTreeSet<_> = actual.env_keys.iter().collect();
+        let expected_env: BTreeSet<_> = expected.env_keys.iter().collect();
+        if actual_env != expected_env {
+            violations.push(format!("{label}: environment keys differ"));
+        }
+    }
+    for actual in &inventory.actual {
+        if actual.enabled && !expected_keys.contains(&(&actual.client, &actual.server)) {
+            violations.push(format!(
+                "{}/{}: unexpected enabled registration",
+                actual.client, actual.server
+            ));
+        }
+    }
+    violations
 }
 
 fn main() -> Result<()> {
