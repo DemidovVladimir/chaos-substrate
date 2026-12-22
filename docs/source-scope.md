@@ -59,3 +59,28 @@ measured comparison uses fixed budgets and identical indexed snapshots on
 both sides. See [source scope results](source-scope-results.json) for the
 compact benchmark, including synthetic and production-snapshot measurements
 and blind evidence-only agent checks.
+
+On a frozen nine-repository Molecule index containing 29,523 code vectors,
+three MCP clients repeated 17 questions. The installed optimized baseline and
+candidate used 34 query embeddings and 860 input tokens each. All 16 supported
+questions had their target excerpts in the candidate, compared with 12 in the
+baseline. Median retrieval time was 173.60 ms and 146.61 ms respectively;
+peak combined host/client RSS was 1,204 MB and 1,122 MB. CPU time fell from
+7.27 s to 6.48 s. Both rounds reproduced the same payloads, and both graph
+file hashes remained identical. The 30-question synthetic regression retained
+all 21 supported targets, isolated exact paths, and returned zero excerpts
+for three missing explicit sources.
+
+A 23-question tool-free Haiku 5.5 comparison of actual returned evidence
+found 12/15 and 15/15 supported answers citing every expected source marker.
+The direct answer audit scored 17 full, four partial and two incorrect in the
+baseline and 17 full, five partial and one incorrect in the candidate.
+The two folder questions gained grounded permission checks; the case-sensitive
+missing path gained a correct abstention. Two Bond answers gave correct scoped
+values but requested clarification about the truncated variable's use. One
+listing answer omitted the per-result null fallback. Both arms still answered
+the unqualified French deposit question with one contract's value. Four
+independent repetitions using identical evidence (two per prompt) confirmed
+that ambiguity instructions alone did not recover the missing alternative.
+Unqualified entity discovery remains open; explicitly qualifying the file
+retrieves the intended evidence in this study.

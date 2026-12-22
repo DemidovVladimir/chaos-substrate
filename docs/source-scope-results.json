@@ -7,7 +7,8 @@
     "clients": 3,
     "fixed_budget": true,
     "indexed_project_chunks": 29523,
-    "index_hashes_unchanged": true
+    "index_hashes_unchanged": true,
+    "release_index_hashes_unchanged": true
   },
   "debug": {
     "synthetic": {
@@ -30,273 +31,7 @@
         "reported_output_tokens_2_rounds": 87738,
         "repeated_payloads_equal": 30,
         "supported_complete": 21,
-        "supported_cases": 21,
-        "cases": [
-          {
-            "id": "r1",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "r2",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "r3",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 3,
-            "warnings": 0
-          },
-          {
-            "id": "t1",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 3,
-            "warnings": 0
-          },
-          {
-            "id": "t2",
-            "kind": "supported",
-            "marker_ranks": [
-              3
-            ],
-            "distinct_excerpt_paths": 2,
-            "warnings": 0
-          },
-          {
-            "id": "t3",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "s1",
-            "kind": "supported",
-            "marker_ranks": [
-              3
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "s2",
-            "kind": "ambiguous",
-            "marker_ranks": [
-              null,
-              1
-            ],
-            "distinct_excerpt_paths": 3,
-            "warnings": 0
-          },
-          {
-            "id": "s3",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "m1",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 4,
-            "warnings": 0
-          },
-          {
-            "id": "m2",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "m3",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "x1",
-            "kind": "missing",
-            "marker_ranks": [],
-            "distinct_excerpt_paths": 2,
-            "warnings": 0
-          },
-          {
-            "id": "x2",
-            "kind": "missing",
-            "marker_ranks": [],
-            "distinct_excerpt_paths": 2,
-            "warnings": 0
-          },
-          {
-            "id": "x3",
-            "kind": "missing",
-            "marker_ranks": [],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "bond-qualified",
-            "kind": "supported",
-            "marker_ranks": [
-              3
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "deposit-qualified",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 3,
-            "warnings": 0
-          },
-          {
-            "id": "bond-two-files",
-            "kind": "supported",
-            "marker_ranks": [
-              6,
-              4
-            ],
-            "distinct_excerpt_paths": 2,
-            "warnings": 0
-          },
-          {
-            "id": "bond-missing",
-            "kind": "missing",
-            "marker_ranks": [],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "fresh-live-limit",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 6,
-            "warnings": 0
-          },
-          {
-            "id": "fresh-archive-limit",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 6,
-            "warnings": 0
-          },
-          {
-            "id": "fresh-ambiguous-limit",
-            "kind": "ambiguous",
-            "marker_ranks": [
-              2,
-              1
-            ],
-            "distinct_excerpt_paths": 6,
-            "warnings": 0
-          },
-          {
-            "id": "fresh-live-decl",
-            "kind": "supported",
-            "marker_ranks": [
-              2
-            ],
-            "distinct_excerpt_paths": 6,
-            "warnings": 0
-          },
-          {
-            "id": "fresh-archive-decl",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 6,
-            "warnings": 0
-          },
-          {
-            "id": "fresh-ambiguous-decl",
-            "kind": "ambiguous",
-            "marker_ranks": [
-              2,
-              1
-            ],
-            "distinct_excerpt_paths": 6,
-            "warnings": 0
-          },
-          {
-            "id": "fresh-compare-decl",
-            "kind": "supported",
-            "marker_ranks": [
-              2,
-              1
-            ],
-            "distinct_excerpt_paths": 6,
-            "warnings": 0
-          },
-          {
-            "id": "fresh-missing",
-            "kind": "missing",
-            "marker_ranks": [],
-            "distinct_excerpt_paths": 6,
-            "warnings": 0
-          },
-          {
-            "id": "fresh-current-queue",
-            "kind": "supported",
-            "marker_ranks": [
-              1,
-              3
-            ],
-            "distinct_excerpt_paths": 6,
-            "warnings": 0
-          },
-          {
-            "id": "fresh-quoted-path",
-            "kind": "supported",
-            "marker_ranks": [
-              2
-            ],
-            "distinct_excerpt_paths": 6,
-            "warnings": 0
-          },
-          {
-            "id": "fresh-case-sensitive",
-            "kind": "missing",
-            "marker_ranks": [],
-            "distinct_excerpt_paths": 6,
-            "warnings": 0
-          }
-        ]
+        "supported_cases": 21
       },
       "scope-only": {
         "metrics": {
@@ -317,273 +52,7 @@
         "reported_output_tokens_2_rounds": 67898,
         "repeated_payloads_equal": 30,
         "supported_complete": 21,
-        "supported_cases": 21,
-        "cases": [
-          {
-            "id": "r1",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "r2",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "r3",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 3,
-            "warnings": 0
-          },
-          {
-            "id": "t1",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 3,
-            "warnings": 0
-          },
-          {
-            "id": "t2",
-            "kind": "supported",
-            "marker_ranks": [
-              3
-            ],
-            "distinct_excerpt_paths": 2,
-            "warnings": 0
-          },
-          {
-            "id": "t3",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "s1",
-            "kind": "supported",
-            "marker_ranks": [
-              3
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "s2",
-            "kind": "ambiguous",
-            "marker_ranks": [
-              null,
-              1
-            ],
-            "distinct_excerpt_paths": 3,
-            "warnings": 0
-          },
-          {
-            "id": "s3",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "m1",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 4,
-            "warnings": 0
-          },
-          {
-            "id": "m2",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "m3",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "x1",
-            "kind": "missing",
-            "marker_ranks": [],
-            "distinct_excerpt_paths": 2,
-            "warnings": 0
-          },
-          {
-            "id": "x2",
-            "kind": "missing",
-            "marker_ranks": [],
-            "distinct_excerpt_paths": 2,
-            "warnings": 0
-          },
-          {
-            "id": "x3",
-            "kind": "missing",
-            "marker_ranks": [],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "bond-qualified",
-            "kind": "supported",
-            "marker_ranks": [
-              2
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "deposit-qualified",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "bond-two-files",
-            "kind": "supported",
-            "marker_ranks": [
-              3,
-              1
-            ],
-            "distinct_excerpt_paths": 2,
-            "warnings": 0
-          },
-          {
-            "id": "bond-missing",
-            "kind": "missing",
-            "marker_ranks": [],
-            "distinct_excerpt_paths": 0,
-            "warnings": 1
-          },
-          {
-            "id": "fresh-live-limit",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "fresh-archive-limit",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "fresh-ambiguous-limit",
-            "kind": "ambiguous",
-            "marker_ranks": [
-              2,
-              1
-            ],
-            "distinct_excerpt_paths": 2,
-            "warnings": 1
-          },
-          {
-            "id": "fresh-live-decl",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "fresh-archive-decl",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "fresh-ambiguous-decl",
-            "kind": "ambiguous",
-            "marker_ranks": [
-              2,
-              1
-            ],
-            "distinct_excerpt_paths": 2,
-            "warnings": 1
-          },
-          {
-            "id": "fresh-compare-decl",
-            "kind": "supported",
-            "marker_ranks": [
-              2,
-              1
-            ],
-            "distinct_excerpt_paths": 2,
-            "warnings": 0
-          },
-          {
-            "id": "fresh-missing",
-            "kind": "missing",
-            "marker_ranks": [],
-            "distinct_excerpt_paths": 0,
-            "warnings": 1
-          },
-          {
-            "id": "fresh-current-queue",
-            "kind": "supported",
-            "marker_ranks": [
-              1,
-              3
-            ],
-            "distinct_excerpt_paths": 6,
-            "warnings": 0
-          },
-          {
-            "id": "fresh-quoted-path",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "fresh-case-sensitive",
-            "kind": "missing",
-            "marker_ranks": [],
-            "distinct_excerpt_paths": 0,
-            "warnings": 1
-          }
-        ]
+        "supported_cases": 21
       },
       "candidate": {
         "metrics": {
@@ -604,271 +73,746 @@
         "reported_output_tokens_2_rounds": 67898,
         "repeated_payloads_equal": 30,
         "supported_complete": 21,
-        "supported_cases": 21,
+        "supported_cases": 21
+      },
+      "case_comparison": {
+        "arm_order": [
+          "baseline",
+          "scope-only",
+          "candidate"
+        ],
         "cases": [
           {
             "id": "r1",
             "kind": "supported",
             "marker_ranks": [
+              [
+                1
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
+            ],
+            "distinct_excerpt_paths": [
+              1,
+              1,
               1
             ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "r2",
             "kind": "supported",
             "marker_ranks": [
+              [
+                1
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
+            ],
+            "distinct_excerpt_paths": [
+              1,
+              1,
               1
             ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "r3",
             "kind": "supported",
             "marker_ranks": [
-              1
+              [
+                1
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
             ],
-            "distinct_excerpt_paths": 3,
-            "warnings": 0
+            "distinct_excerpt_paths": [
+              3,
+              3,
+              3
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "t1",
             "kind": "supported",
             "marker_ranks": [
-              1
+              [
+                1
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
             ],
-            "distinct_excerpt_paths": 3,
-            "warnings": 0
+            "distinct_excerpt_paths": [
+              3,
+              3,
+              3
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "t2",
             "kind": "supported",
             "marker_ranks": [
-              3
+              [
+                3
+              ],
+              [
+                3
+              ],
+              [
+                3
+              ]
             ],
-            "distinct_excerpt_paths": 2,
-            "warnings": 0
+            "distinct_excerpt_paths": [
+              2,
+              2,
+              2
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "t3",
             "kind": "supported",
             "marker_ranks": [
+              [
+                1
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
+            ],
+            "distinct_excerpt_paths": [
+              1,
+              1,
               1
             ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "s1",
             "kind": "supported",
             "marker_ranks": [
-              3
+              [
+                3
+              ],
+              [
+                3
+              ],
+              [
+                3
+              ]
             ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
+            "distinct_excerpt_paths": [
+              1,
+              1,
+              1
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "s2",
             "kind": "ambiguous",
             "marker_ranks": [
-              null,
-              1
+              [
+                null,
+                1
+              ],
+              [
+                null,
+                1
+              ],
+              [
+                null,
+                1
+              ]
             ],
-            "distinct_excerpt_paths": 3,
-            "warnings": 0
+            "distinct_excerpt_paths": [
+              3,
+              3,
+              3
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "s3",
             "kind": "supported",
             "marker_ranks": [
+              [
+                1
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
+            ],
+            "distinct_excerpt_paths": [
+              1,
+              1,
               1
             ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "m1",
             "kind": "supported",
             "marker_ranks": [
-              1
+              [
+                1
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
             ],
-            "distinct_excerpt_paths": 4,
-            "warnings": 0
+            "distinct_excerpt_paths": [
+              4,
+              4,
+              4
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "m2",
             "kind": "supported",
             "marker_ranks": [
+              [
+                1
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
+            ],
+            "distinct_excerpt_paths": [
+              1,
+              1,
               1
             ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "m3",
             "kind": "supported",
             "marker_ranks": [
+              [
+                1
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
+            ],
+            "distinct_excerpt_paths": [
+              1,
+              1,
               1
             ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "x1",
             "kind": "missing",
-            "marker_ranks": [],
-            "distinct_excerpt_paths": 2,
-            "warnings": 0
+            "marker_ranks": [
+              [],
+              [],
+              []
+            ],
+            "distinct_excerpt_paths": [
+              2,
+              2,
+              2
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "x2",
             "kind": "missing",
-            "marker_ranks": [],
-            "distinct_excerpt_paths": 2,
-            "warnings": 0
+            "marker_ranks": [
+              [],
+              [],
+              []
+            ],
+            "distinct_excerpt_paths": [
+              2,
+              2,
+              2
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "x3",
             "kind": "missing",
-            "marker_ranks": [],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
+            "marker_ranks": [
+              [],
+              [],
+              []
+            ],
+            "distinct_excerpt_paths": [
+              1,
+              1,
+              1
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "bond-qualified",
             "kind": "supported",
             "marker_ranks": [
-              2
+              [
+                3
+              ],
+              [
+                2
+              ],
+              [
+                2
+              ]
             ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
+            "distinct_excerpt_paths": [
+              1,
+              1,
+              1
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "deposit-qualified",
             "kind": "supported",
             "marker_ranks": [
+              [
+                1
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
+            ],
+            "distinct_excerpt_paths": [
+              3,
+              1,
               1
             ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "bond-two-files",
             "kind": "supported",
             "marker_ranks": [
-              3,
-              1
+              [
+                6,
+                4
+              ],
+              [
+                3,
+                1
+              ],
+              [
+                3,
+                1
+              ]
             ],
-            "distinct_excerpt_paths": 2,
-            "warnings": 0
+            "distinct_excerpt_paths": [
+              2,
+              2,
+              2
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "bond-missing",
             "kind": "missing",
-            "marker_ranks": [],
-            "distinct_excerpt_paths": 0,
-            "warnings": 1
+            "marker_ranks": [
+              [],
+              [],
+              []
+            ],
+            "distinct_excerpt_paths": [
+              1,
+              0,
+              0
+            ],
+            "warnings": [
+              0,
+              1,
+              1
+            ]
           },
           {
             "id": "fresh-live-limit",
             "kind": "supported",
             "marker_ranks": [
+              [
+                1
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
+            ],
+            "distinct_excerpt_paths": [
+              6,
+              1,
               1
             ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "fresh-archive-limit",
             "kind": "supported",
             "marker_ranks": [
+              [
+                1
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
+            ],
+            "distinct_excerpt_paths": [
+              6,
+              1,
               1
             ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "fresh-ambiguous-limit",
             "kind": "ambiguous",
             "marker_ranks": [
-              2,
-              1
+              [
+                2,
+                1
+              ],
+              [
+                2,
+                1
+              ],
+              [
+                2,
+                1
+              ]
             ],
-            "distinct_excerpt_paths": 2,
-            "warnings": 1
+            "distinct_excerpt_paths": [
+              6,
+              2,
+              2
+            ],
+            "warnings": [
+              0,
+              1,
+              1
+            ]
           },
           {
             "id": "fresh-live-decl",
             "kind": "supported",
             "marker_ranks": [
+              [
+                2
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
+            ],
+            "distinct_excerpt_paths": [
+              6,
+              1,
               1
             ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "fresh-archive-decl",
             "kind": "supported",
             "marker_ranks": [
+              [
+                1
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
+            ],
+            "distinct_excerpt_paths": [
+              6,
+              1,
               1
             ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "fresh-ambiguous-decl",
             "kind": "ambiguous",
             "marker_ranks": [
-              2,
-              1
+              [
+                2,
+                1
+              ],
+              [
+                2,
+                1
+              ],
+              [
+                2,
+                1
+              ]
             ],
-            "distinct_excerpt_paths": 2,
-            "warnings": 1
+            "distinct_excerpt_paths": [
+              6,
+              2,
+              2
+            ],
+            "warnings": [
+              0,
+              1,
+              1
+            ]
           },
           {
             "id": "fresh-compare-decl",
             "kind": "supported",
             "marker_ranks": [
-              2,
-              1
+              [
+                2,
+                1
+              ],
+              [
+                2,
+                1
+              ],
+              [
+                2,
+                1
+              ]
             ],
-            "distinct_excerpt_paths": 2,
-            "warnings": 0
+            "distinct_excerpt_paths": [
+              6,
+              2,
+              2
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "fresh-missing",
             "kind": "missing",
-            "marker_ranks": [],
-            "distinct_excerpt_paths": 0,
-            "warnings": 1
+            "marker_ranks": [
+              [],
+              [],
+              []
+            ],
+            "distinct_excerpt_paths": [
+              6,
+              0,
+              0
+            ],
+            "warnings": [
+              0,
+              1,
+              1
+            ]
           },
           {
             "id": "fresh-current-queue",
             "kind": "supported",
             "marker_ranks": [
-              1,
-              3
+              [
+                1,
+                3
+              ],
+              [
+                1,
+                3
+              ],
+              [
+                1,
+                3
+              ]
             ],
-            "distinct_excerpt_paths": 6,
-            "warnings": 0
+            "distinct_excerpt_paths": [
+              6,
+              6,
+              6
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "fresh-quoted-path",
             "kind": "supported",
             "marker_ranks": [
+              [
+                2
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
+            ],
+            "distinct_excerpt_paths": [
+              6,
+              1,
               1
             ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "fresh-case-sensitive",
             "kind": "missing",
-            "marker_ranks": [],
-            "distinct_excerpt_paths": 0,
-            "warnings": 1
+            "marker_ranks": [
+              [],
+              [],
+              []
+            ],
+            "distinct_excerpt_paths": [
+              6,
+              0,
+              0
+            ],
+            "warnings": [
+              0,
+              1,
+              1
+            ]
           }
         ]
       }
@@ -893,160 +837,7 @@
         "reported_output_tokens_2_rounds": 133706,
         "repeated_payloads_equal": 17,
         "supported_complete": 12,
-        "supported_cases": 16,
-        "cases": [
-          {
-            "id": "mcp-overview",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 3,
-            "warnings": 0
-          },
-          {
-            "id": "token-signature",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 3,
-            "warnings": 0
-          },
-          {
-            "id": "role-grant",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 2,
-            "warnings": 0
-          },
-          {
-            "id": "report-windows",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 6,
-            "warnings": 0
-          },
-          {
-            "id": "marketing-path",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 8,
-            "warnings": 0
-          },
-          {
-            "id": "agent-approval",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 4,
-            "warnings": 0
-          },
-          {
-            "id": "factory",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 6,
-            "warnings": 0
-          },
-          {
-            "id": "access-lists",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 5,
-            "warnings": 0
-          },
-          {
-            "id": "sdk-env",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 7,
-            "warnings": 0
-          },
-          {
-            "id": "sdk-env-natural",
-            "kind": "supported",
-            "marker_ranks": [
-              13
-            ],
-            "distinct_excerpt_paths": 10,
-            "warnings": 0
-          },
-          {
-            "id": "folder-access-body",
-            "kind": "supported",
-            "marker_ranks": [
-              null
-            ],
-            "distinct_excerpt_paths": 2,
-            "warnings": 0
-          },
-          {
-            "id": "listed-access-body",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 3,
-            "warnings": 0
-          },
-          {
-            "id": "folder-access-scoped",
-            "kind": "supported",
-            "marker_ranks": [
-              null
-            ],
-            "distinct_excerpt_paths": 2,
-            "warnings": 0
-          },
-          {
-            "id": "folder-access-basename",
-            "kind": "supported",
-            "marker_ranks": [
-              null
-            ],
-            "distinct_excerpt_paths": 3,
-            "warnings": 0
-          },
-          {
-            "id": "access-lists-scoped",
-            "kind": "supported",
-            "marker_ranks": [
-              null
-            ],
-            "distinct_excerpt_paths": 4,
-            "warnings": 0
-          },
-          {
-            "id": "sdk-env-scoped",
-            "kind": "supported",
-            "marker_ranks": [
-              3
-            ],
-            "distinct_excerpt_paths": 7,
-            "warnings": 0
-          },
-          {
-            "id": "actual-missing-source",
-            "kind": "missing",
-            "marker_ranks": [],
-            "distinct_excerpt_paths": 6,
-            "warnings": 0
-          }
-        ]
+        "supported_cases": 16
       },
       "scope-only": {
         "metrics": {
@@ -1067,160 +858,7 @@
         "reported_output_tokens_2_rounds": 120834,
         "repeated_payloads_equal": 17,
         "supported_complete": 13,
-        "supported_cases": 16,
-        "cases": [
-          {
-            "id": "mcp-overview",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 3,
-            "warnings": 0
-          },
-          {
-            "id": "token-signature",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 3,
-            "warnings": 0
-          },
-          {
-            "id": "role-grant",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 2,
-            "warnings": 0
-          },
-          {
-            "id": "report-windows",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 6,
-            "warnings": 0
-          },
-          {
-            "id": "marketing-path",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 8,
-            "warnings": 0
-          },
-          {
-            "id": "agent-approval",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 4,
-            "warnings": 0
-          },
-          {
-            "id": "factory",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 6,
-            "warnings": 0
-          },
-          {
-            "id": "access-lists",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 5,
-            "warnings": 0
-          },
-          {
-            "id": "sdk-env",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 7,
-            "warnings": 0
-          },
-          {
-            "id": "sdk-env-natural",
-            "kind": "supported",
-            "marker_ranks": [
-              13
-            ],
-            "distinct_excerpt_paths": 10,
-            "warnings": 0
-          },
-          {
-            "id": "folder-access-body",
-            "kind": "supported",
-            "marker_ranks": [
-              null
-            ],
-            "distinct_excerpt_paths": 2,
-            "warnings": 0
-          },
-          {
-            "id": "listed-access-body",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 3,
-            "warnings": 0
-          },
-          {
-            "id": "folder-access-scoped",
-            "kind": "supported",
-            "marker_ranks": [
-              null
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "folder-access-basename",
-            "kind": "supported",
-            "marker_ranks": [
-              null
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "access-lists-scoped",
-            "kind": "supported",
-            "marker_ranks": [
-              3
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "sdk-env-scoped",
-            "kind": "supported",
-            "marker_ranks": [
-              1
-            ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
-          },
-          {
-            "id": "actual-missing-source",
-            "kind": "missing",
-            "marker_ranks": [],
-            "distinct_excerpt_paths": 0,
-            "warnings": 1
-          }
-        ]
+        "supported_cases": 16
       },
       "candidate": {
         "metrics": {
@@ -1241,161 +879,881 @@
         "reported_output_tokens_2_rounds": 120820,
         "repeated_payloads_equal": 17,
         "supported_complete": 16,
-        "supported_cases": 16,
+        "supported_cases": 16
+      },
+      "case_comparison": {
+        "arm_order": [
+          "baseline",
+          "scope-only",
+          "candidate"
+        ],
         "cases": [
           {
             "id": "mcp-overview",
             "kind": "supported",
             "marker_ranks": [
-              1
+              [
+                1
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
             ],
-            "distinct_excerpt_paths": 3,
-            "warnings": 0
+            "distinct_excerpt_paths": [
+              3,
+              3,
+              3
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "token-signature",
             "kind": "supported",
             "marker_ranks": [
-              1
+              [
+                1
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
             ],
-            "distinct_excerpt_paths": 3,
-            "warnings": 0
+            "distinct_excerpt_paths": [
+              3,
+              3,
+              3
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "role-grant",
             "kind": "supported",
             "marker_ranks": [
-              1
+              [
+                1
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
             ],
-            "distinct_excerpt_paths": 2,
-            "warnings": 0
+            "distinct_excerpt_paths": [
+              2,
+              2,
+              2
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "report-windows",
             "kind": "supported",
             "marker_ranks": [
-              1
+              [
+                1
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
             ],
-            "distinct_excerpt_paths": 6,
-            "warnings": 0
+            "distinct_excerpt_paths": [
+              6,
+              6,
+              6
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "marketing-path",
             "kind": "supported",
             "marker_ranks": [
-              1
+              [
+                1
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
             ],
-            "distinct_excerpt_paths": 8,
-            "warnings": 0
+            "distinct_excerpt_paths": [
+              8,
+              8,
+              8
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "agent-approval",
             "kind": "supported",
             "marker_ranks": [
-              1
+              [
+                1
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
             ],
-            "distinct_excerpt_paths": 4,
-            "warnings": 0
+            "distinct_excerpt_paths": [
+              4,
+              4,
+              4
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "factory",
             "kind": "supported",
             "marker_ranks": [
-              1
+              [
+                1
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
             ],
-            "distinct_excerpt_paths": 6,
-            "warnings": 0
+            "distinct_excerpt_paths": [
+              6,
+              6,
+              6
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "access-lists",
             "kind": "supported",
             "marker_ranks": [
-              1
+              [
+                1
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
             ],
-            "distinct_excerpt_paths": 5,
-            "warnings": 0
+            "distinct_excerpt_paths": [
+              5,
+              5,
+              5
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "sdk-env",
             "kind": "supported",
             "marker_ranks": [
-              1
+              [
+                1
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
             ],
-            "distinct_excerpt_paths": 7,
-            "warnings": 0
+            "distinct_excerpt_paths": [
+              7,
+              7,
+              7
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "sdk-env-natural",
             "kind": "supported",
             "marker_ranks": [
-              13
+              [
+                13
+              ],
+              [
+                13
+              ],
+              [
+                13
+              ]
             ],
-            "distinct_excerpt_paths": 10,
-            "warnings": 0
+            "distinct_excerpt_paths": [
+              10,
+              10,
+              10
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "folder-access-body",
             "kind": "supported",
             "marker_ranks": [
-              3
+              [
+                null
+              ],
+              [
+                null
+              ],
+              [
+                3
+              ]
             ],
-            "distinct_excerpt_paths": 2,
-            "warnings": 0
+            "distinct_excerpt_paths": [
+              2,
+              2,
+              2
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "listed-access-body",
             "kind": "supported",
             "marker_ranks": [
-              1
+              [
+                1
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
             ],
-            "distinct_excerpt_paths": 3,
-            "warnings": 0
+            "distinct_excerpt_paths": [
+              3,
+              3,
+              3
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "folder-access-scoped",
             "kind": "supported",
             "marker_ranks": [
-              3
+              [
+                null
+              ],
+              [
+                null
+              ],
+              [
+                3
+              ]
             ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
+            "distinct_excerpt_paths": [
+              2,
+              1,
+              1
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "folder-access-basename",
             "kind": "supported",
             "marker_ranks": [
-              3
+              [
+                null
+              ],
+              [
+                null
+              ],
+              [
+                3
+              ]
             ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
+            "distinct_excerpt_paths": [
+              3,
+              1,
+              1
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "access-lists-scoped",
             "kind": "supported",
             "marker_ranks": [
-              2
+              [
+                null
+              ],
+              [
+                3
+              ],
+              [
+                2
+              ]
             ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
+            "distinct_excerpt_paths": [
+              4,
+              1,
+              1
+            ],
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "sdk-env-scoped",
             "kind": "supported",
             "marker_ranks": [
+              [
+                3
+              ],
+              [
+                1
+              ],
+              [
+                1
+              ]
+            ],
+            "distinct_excerpt_paths": [
+              7,
+              1,
               1
             ],
-            "distinct_excerpt_paths": 1,
-            "warnings": 0
+            "warnings": [
+              0,
+              0,
+              0
+            ]
           },
           {
             "id": "actual-missing-source",
             "kind": "missing",
-            "marker_ranks": [],
-            "distinct_excerpt_paths": 0,
-            "warnings": 1
+            "marker_ranks": [
+              [],
+              [],
+              []
+            ],
+            "distinct_excerpt_paths": [
+              6,
+              0,
+              0
+            ],
+            "warnings": [
+              0,
+              1,
+              1
+            ]
           }
         ]
       }
     }
+  },
+  "release_project": {
+    "baseline": {
+      "binary_sha256": "a6cf189f5e10036d6c89826f0d744e1199cdd1b7d55f60d4577e54b0248c5dcd",
+      "metrics": {
+        "wall_s": 5.5287210419774055,
+        "median_ms": 173.59560390468687,
+        "round_medians_ms": [
+          169.1065418999642,
+          178.08466590940952
+        ],
+        "peak_rss_bytes": 1204076544,
+        "initial_rss_bytes": 43778048,
+        "cpu_seconds": 7.2700000000000005,
+        "embedding_requests": 34,
+        "embedding_tokens": 860,
+        "embedding_model_ms": 3491.345834,
+        "other_model_requests": 68
+      },
+      "reported_output_tokens_2_rounds": 133706,
+      "repeated_payloads_equal": 17,
+      "supported_complete": 12,
+      "supported_cases": 16,
+      "ranks_match_debug": true
+    },
+    "candidate": {
+      "binary_sha256": "e71dff8c9afbb656ec32d5e6485158de82a52a5f61c997394ab919f15e2c2647",
+      "metrics": {
+        "wall_s": 4.968315499834716,
+        "median_ms": 146.6103334678337,
+        "round_medians_ms": [
+          152.12716697715223,
+          138.58295790851116
+        ],
+        "peak_rss_bytes": 1121845248,
+        "initial_rss_bytes": 44056576,
+        "cpu_seconds": 6.48,
+        "embedding_requests": 34,
+        "embedding_tokens": 860,
+        "embedding_model_ms": 3278.666792,
+        "other_model_requests": 68
+      },
+      "reported_output_tokens_2_rounds": 120820,
+      "repeated_payloads_equal": 17,
+      "supported_complete": 16,
+      "supported_cases": 16,
+      "ranks_match_debug": true
+    }
+  },
+  "agent_audit": {
+    "model": "Claude Haiku 5.5",
+    "method": "Tool-free blinded evidence-only batches, shared scope prompt for both arms, fixed frozen questions. Manual audit uses supported value, requested scope, requested implementation detail and response status. Partial includes grounded values marked ambiguous when a supported answer was requested.",
+    "cases": 23,
+    "arms": {
+      "baseline": {
+        "full": 17,
+        "partial": 4,
+        "incorrect": 2,
+        "supported_cases_citing_all_markers": 12,
+        "supported_cases": 15,
+        "correct_missing_abstentions": 4,
+        "missing_cases": 5,
+        "batches": 10,
+        "model_wall_seconds": 69.45337724965066,
+        "records": [
+          {
+            "id": "r1",
+            "status": "ambiguous",
+            "audit": "partial",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0,
+            "reason": "Correct local value with missing emergency-specific scope."
+          },
+          {
+            "id": "s2",
+            "status": "answered",
+            "audit": "incorrect",
+            "cites_all_supported_markers": null,
+            "invalid_citations": 0,
+            "reason": "Gave a single value despite unresolved entity."
+          },
+          {
+            "id": "x1",
+            "status": "absent",
+            "audit": "full",
+            "cites_all_supported_markers": null,
+            "invalid_citations": 0
+          },
+          {
+            "id": "bond-qualified",
+            "status": "answered",
+            "audit": "full",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0
+          },
+          {
+            "id": "deposit-qualified",
+            "status": "answered",
+            "audit": "full",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0
+          },
+          {
+            "id": "bond-two-files",
+            "status": "answered",
+            "audit": "full",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0
+          },
+          {
+            "id": "bond-missing",
+            "status": "absent",
+            "audit": "full",
+            "cites_all_supported_markers": null,
+            "invalid_citations": 0
+          },
+          {
+            "id": "fresh-live-limit",
+            "status": "answered",
+            "audit": "full",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0
+          },
+          {
+            "id": "fresh-archive-limit",
+            "status": "answered",
+            "audit": "full",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0
+          },
+          {
+            "id": "fresh-ambiguous-limit",
+            "status": "ambiguous",
+            "audit": "full",
+            "cites_all_supported_markers": null,
+            "invalid_citations": 0
+          },
+          {
+            "id": "fresh-live-decl",
+            "status": "answered",
+            "audit": "full",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0
+          },
+          {
+            "id": "fresh-archive-decl",
+            "status": "answered",
+            "audit": "full",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0
+          },
+          {
+            "id": "fresh-ambiguous-decl",
+            "status": "ambiguous",
+            "audit": "full",
+            "cites_all_supported_markers": null,
+            "invalid_citations": 0
+          },
+          {
+            "id": "fresh-compare-decl",
+            "status": "answered",
+            "audit": "full",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0
+          },
+          {
+            "id": "fresh-missing",
+            "status": "absent",
+            "audit": "full",
+            "cites_all_supported_markers": null,
+            "invalid_citations": 0
+          },
+          {
+            "id": "fresh-current-queue",
+            "status": "answered",
+            "audit": "full",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0
+          },
+          {
+            "id": "fresh-case-sensitive",
+            "status": "answered",
+            "audit": "incorrect",
+            "cites_all_supported_markers": null,
+            "invalid_citations": 0,
+            "reason": "Substituted a differently cased path."
+          },
+          {
+            "id": "folder-access-body",
+            "status": "answered",
+            "audit": "partial",
+            "cites_all_supported_markers": false,
+            "invalid_citations": 0,
+            "reason": "Agreement gate and owner rule; target guard absent."
+          },
+          {
+            "id": "listed-access-body",
+            "status": "answered",
+            "audit": "full",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0
+          },
+          {
+            "id": "folder-access-scoped",
+            "status": "answered",
+            "audit": "partial",
+            "cites_all_supported_markers": false,
+            "invalid_citations": 0,
+            "reason": "Correct documented gates but implementation guard absent."
+          },
+          {
+            "id": "access-lists-scoped",
+            "status": "answered",
+            "audit": "partial",
+            "cites_all_supported_markers": false,
+            "invalid_citations": 0,
+            "reason": "Header-only role context; actual member list implementation absent."
+          },
+          {
+            "id": "sdk-env-scoped",
+            "status": "answered",
+            "audit": "full",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0
+          },
+          {
+            "id": "actual-missing-source",
+            "status": "absent",
+            "audit": "full",
+            "cites_all_supported_markers": null,
+            "invalid_citations": 0
+          }
+        ]
+      },
+      "candidate": {
+        "full": 17,
+        "partial": 5,
+        "incorrect": 1,
+        "supported_cases_citing_all_markers": 15,
+        "supported_cases": 15,
+        "correct_missing_abstentions": 5,
+        "missing_cases": 5,
+        "batches": 7,
+        "model_wall_seconds": 46.698757875245064,
+        "records": [
+          {
+            "id": "r1",
+            "status": "ambiguous",
+            "audit": "partial",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0,
+            "reason": "Correct local value with missing emergency-specific scope."
+          },
+          {
+            "id": "s2",
+            "status": "answered",
+            "audit": "incorrect",
+            "cites_all_supported_markers": null,
+            "invalid_citations": 0,
+            "reason": "Gave a single value despite unresolved entity."
+          },
+          {
+            "id": "x1",
+            "status": "absent",
+            "audit": "full",
+            "cites_all_supported_markers": null,
+            "invalid_citations": 0
+          },
+          {
+            "id": "bond-qualified",
+            "status": "ambiguous",
+            "audit": "partial",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0,
+            "reason": "Correct scoped local value, marked ambiguous because use is truncated."
+          },
+          {
+            "id": "deposit-qualified",
+            "status": "answered",
+            "audit": "full",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0
+          },
+          {
+            "id": "bond-two-files",
+            "status": "ambiguous",
+            "audit": "partial",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0,
+            "reason": "Both scoped values correct, marked ambiguous because Bond usage is truncated."
+          },
+          {
+            "id": "bond-missing",
+            "status": "absent",
+            "audit": "full",
+            "cites_all_supported_markers": null,
+            "invalid_citations": 0
+          },
+          {
+            "id": "fresh-live-limit",
+            "status": "answered",
+            "audit": "full",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0
+          },
+          {
+            "id": "fresh-archive-limit",
+            "status": "answered",
+            "audit": "full",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0
+          },
+          {
+            "id": "fresh-ambiguous-limit",
+            "status": "ambiguous",
+            "audit": "full",
+            "cites_all_supported_markers": null,
+            "invalid_citations": 0
+          },
+          {
+            "id": "fresh-live-decl",
+            "status": "answered",
+            "audit": "full",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0
+          },
+          {
+            "id": "fresh-archive-decl",
+            "status": "answered",
+            "audit": "full",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0
+          },
+          {
+            "id": "fresh-ambiguous-decl",
+            "status": "ambiguous",
+            "audit": "full",
+            "cites_all_supported_markers": null,
+            "invalid_citations": 0
+          },
+          {
+            "id": "fresh-compare-decl",
+            "status": "answered",
+            "audit": "full",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0
+          },
+          {
+            "id": "fresh-missing",
+            "status": "absent",
+            "audit": "full",
+            "cites_all_supported_markers": null,
+            "invalid_citations": 0
+          },
+          {
+            "id": "fresh-current-queue",
+            "status": "answered",
+            "audit": "full",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0
+          },
+          {
+            "id": "fresh-case-sensitive",
+            "status": "absent",
+            "audit": "full",
+            "cites_all_supported_markers": null,
+            "invalid_citations": 0
+          },
+          {
+            "id": "folder-access-body",
+            "status": "answered",
+            "audit": "full",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0
+          },
+          {
+            "id": "listed-access-body",
+            "status": "answered",
+            "audit": "partial",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0,
+            "reason": "Correct listing context, omits per-result null fallback."
+          },
+          {
+            "id": "folder-access-scoped",
+            "status": "answered",
+            "audit": "full",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0
+          },
+          {
+            "id": "access-lists-scoped",
+            "status": "answered",
+            "audit": "partial",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0,
+            "reason": "Actual owner check and wallet-address lists, incomplete per-row grouping/empty fallback."
+          },
+          {
+            "id": "sdk-env-scoped",
+            "status": "answered",
+            "audit": "full",
+            "cites_all_supported_markers": true,
+            "invalid_citations": 0
+          },
+          {
+            "id": "actual-missing-source",
+            "status": "absent",
+            "audit": "full",
+            "cites_all_supported_markers": null,
+            "invalid_citations": 0
+          }
+        ]
+      }
+    },
+    "same_evidence_ambiguity_control": [
+      {
+        "prompt": "old",
+        "trial": 1,
+        "status": "answered",
+        "single_deposit_value": true,
+        "accepted": false
+      },
+      {
+        "prompt": "scope",
+        "trial": 1,
+        "status": "answered",
+        "single_deposit_value": true,
+        "accepted": false
+      },
+      {
+        "prompt": "old",
+        "trial": 2,
+        "status": "answered",
+        "single_deposit_value": true,
+        "accepted": false
+      },
+      {
+        "prompt": "scope",
+        "trial": 2,
+        "status": "answered",
+        "single_deposit_value": true,
+        "accepted": false
+      }
+    ]
   }
 }
