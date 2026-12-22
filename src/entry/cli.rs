@@ -97,6 +97,9 @@ pub enum Command {
         /// Do not persist the answer as a page.
         #[arg(long)]
         no_persist: bool,
+        /// Return an optional exact-path lead for incomplete competing evidence.
+        #[arg(long)]
+        follow_up_hint: bool,
         /// Print JSON instead of markdown.
         #[arg(long)]
         json: bool,
@@ -454,6 +457,10 @@ impl Services {
                 if let Some(p) = args.get("persist").and_then(Value::as_bool) {
                     req.persist = p;
                 }
+                req.follow_up_hint = args
+                    .get("follow_up_hint")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 req.entry = args
                     .get("entry")
                     .and_then(Value::as_str)
@@ -1500,6 +1507,7 @@ async fn run_command(mut cli: Cli) -> Result<()> {
             question,
             budget,
             no_persist,
+            follow_up_hint,
             json: as_json,
             repos,
             all_repos,
@@ -1507,7 +1515,7 @@ async fn run_command(mut cli: Cli) -> Result<()> {
         } => {
             let services = Services::connect(config_path, project_path).await?;
             let args = json!({"repo": cli.repo, "question": question, "budget_tokens": budget,
-                "persist": !no_persist, "repos": repos, "all_repos": all_repos, "entry": entry});
+                "persist": !no_persist, "follow_up_hint": follow_up_hint, "repos": repos, "all_repos": all_repos, "entry": entry});
             let v = services.call_tool("feature", &args).await?;
             if as_json {
                 print_json(&v)
@@ -1588,6 +1596,7 @@ mod tests {
             "--budget",
             "2000",
             "--no-persist",
+            "--follow-up-hint",
             "--json",
             "--entry",
             "Mutation.createLab",
@@ -1599,13 +1608,14 @@ mod tests {
                 question,
                 budget,
                 no_persist,
+                follow_up_hint,
                 json,
                 entry,
                 ..
             } => {
                 assert_eq!(question, "how?");
                 assert_eq!(budget, 2000);
-                assert!(no_persist && json);
+                assert!(no_persist && json && follow_up_hint);
                 assert_eq!(entry.as_deref(), Some("Mutation.createLab"));
             }
             other => panic!("unexpected {other:?}"),

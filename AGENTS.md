@@ -47,7 +47,10 @@ returned excerpts, not files) -> `compose` -> `correlations`. Cached pages: do n
 For a specific source, name its exact repository-relative path. Use returned paths and
 implementation excerpts to distinguish alternatives. If the entity or filename is ambiguous,
 ask for scope or provide clearly identified alternatives. For truncated evidence, cite the returned
-source line range and qualify the source if more implementation is needed. See [source-qualified retrieval](docs/source-scope.md) and [evidence allocation](docs/entity-discovery.md).
+source line range and qualify the source if more implementation is needed. For the
+optional bounded workflow, set `follow_up_hint: true` on the first feature call;
+follow the [agent task policy](docs/agent-followup.md) to qualify one incomplete
+source, ask which entity is intended, or abstain. See [source-qualified retrieval](docs/source-scope.md) and [evidence allocation](docs/entity-discovery.md).
 After an upgrade that changes extraction, `reindex --force` every repo (the delta skips unchanged files).
 Bump `INDEXABLE_RULES_VERSION` (`src/domain/model.rs`) with any change to which paths are indexable.
 Validate: `cargo fmt --check && cargo test && cargo clippy --all-targets -- -D warnings`.

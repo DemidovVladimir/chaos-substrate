@@ -1517,6 +1517,19 @@ pub async fn feature(
         ),
     ));
 
+    let follow_up = if req.follow_up_hint {
+        raws.iter()
+            .find(|r| balanced_parts.contains_key(&r.chunk.id))
+            .and_then(|r| r.path.as_deref())
+            .filter(|path| excerpts.iter().any(|e| e.path == *path && e.code_truncated))
+            .map(|path| format!("Source follow-up: {path} has a competitive implementation with parts outside the returned windows. If the user did not identify an entity and you would choose a different source’s single value, check this exact path and the missing value or use before excluding it."))
+    } else {
+        None
+    };
+    if let Some(warning) = &follow_up {
+        warnings.push(warning.clone());
+    }
+
     // --- content hash + persistence ---------------------------------------
     let mut hashes: Vec<&str> = raws.iter().map(|r| r.chunk.content_hash.as_str()).collect();
     hashes.sort();
@@ -1558,8 +1571,12 @@ pub async fn feature(
         .as_ref()
         .map(|scope| format!("\nsource-scope:{}", scope.paths.join("\n")))
         .unwrap_or_default();
+    let follow_up_key = follow_up
+        .as_ref()
+        .map(|w| format!("\nfollow-up:{}", hash::sha256_hex(w)))
+        .unwrap_or_default();
     let content_hash = hash::sha256_hex(&format!(
-        "{question}\n{}{entry_key}{file_key}{scope_key}{balanced_key}",
+        "{question}\n{}{entry_key}{file_key}{scope_key}{balanced_key}{follow_up_key}",
         hashes.join("\n")
     ));
 

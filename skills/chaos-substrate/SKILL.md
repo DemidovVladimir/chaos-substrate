@@ -1,12 +1,11 @@
 ---
 name: chaos-substrate
-description: Use when installing, indexing, updating, or asking feature questions with Chaos Substrate in any Rust, Solidity, TypeScript, JavaScript, Python, or GraphQL repository (contract ABIs, Markdown and .srt/.vtt transcripts included); Postgres+pgvector persistence, real Ollama/OpenAI embedders, CLI, MCP stdio, generated feature websites, and cross-repo correlations.
+description: Use when installing, indexing, updating, or asking feature questions with Chaos Substrate in any Rust, Solidity, TypeScript, JavaScript, Python, or GraphQL repository (contract ABIs, Markdown and .srt/.vtt transcripts included); Relate local code/history stores, real Ollama/OpenAI embedders, source-qualified retrieval, bounded agent follow-ups, CLI, MCP stdio, generated feature websites, and cross-repo correlations.
 ---
 
 # Chaos Substrate
 
-Chaos Substrate is a Rust-only code knowledge memory. It indexes repositories into a Postgres +
-pgvector knowledge graph so that after one indexing run an agent answers feature questions from
+Chaos Substrate is a Rust-only code knowledge memory. It indexes repositories into a Relate knowledge graph so that after one indexing run an agent answers feature questions from
 the index — with code excerpts and exact line ranges — instead of re-reading source files.
 
 Terms used below:
@@ -28,15 +27,11 @@ Terms used below:
 ## Install and set up
 
 1. Build: `cargo build --release` in the chaos-substrate checkout (binary `target/release/chaos`).
-2. Postgres with pgvector reachable, and a real embedder: Ollama with `ollama pull embeddinggemma`
+2. Use the configured Relate store and a real embedder: Ollama with `ollama pull embeddinggemma`
    (768 dims, the default) or OpenAI (`OPENAI_API_KEY`). No mock or random vectors exist.
-3. Config: `chaos-substrate.toml` (copy `chaos-substrate.example.toml`) or environment variables:
-   `DATABASE_URL`, `CHAOS_EMBED_PROVIDER` (`ollama` | `openai`), `CHAOS_EMBED_MODEL`,
-   `CHAOS_EMBED_DIMENSIONS`, `CHAOS_EMBED_BASE_URL`. Without a file, `DATABASE_URL` is required.
-4. `chaos doctor` (config, Postgres, embedder, git — exits non-zero on failure), then
-   `chaos migrate` (`--reset` drops and recreates the schema; required to leave a legacy 0.x schema).
-5. MCP: register `chaos mcp` as a stdio server (the repo ships `.mcp.json`). Tools appear as
-   `chaos_index`, `chaos_reindex`, `chaos_add`, `chaos_feature`, `chaos_compose`, `chaos_correlations`.
+3. Use the installed PATH wrapper and its project route registry where configured. For a new standalone Relate store, copy the example config and set `[storage] backend = "relate"` and a private `path` to its code `.rl` file. Retain the current embedding model and dimensions.
+4. Run `chaos doctor`. For a new store, run `chaos migrate`, then index. Existing PostgreSQL deployments are legacy compatibility configurations.
+5. MCP: use the existing registered shared project/global service where available. Tools are `chaos_index`, `chaos_reindex`, `chaos_add`, `chaos_feature`, `chaos_compose`, `chaos_correlations`, and `chaos_history`.
 6. Multi-repo project: put a `chaos.toml` next to the repos (a file, not a database entity):
 
 ```toml
@@ -61,10 +56,22 @@ agent guide with no config or database.
 4. `compose` to write the clickable feature website (`--all-repos`: every repo + the project hub).
 5. `correlations` to link features within a repo and across the project's repos.
 6. `reindex` only when the index looks stale — the `add` delta plus its dependents; a no-op when
-   HEAD is the stamp and nothing is uncommitted. After upgrading Chaos, `reindex --force` every
-   repo: the delta never re-extracts unchanged files.
+   HEAD is the stamp and nothing is uncommitted. After an extraction-rule upgrade, explicitly reindex the affected repositories: the delta skips unchanged files. A retrieval-only upgrade requires no full reindex.
 
 Prefer MCP tools when available; the CLI subcommands take the same arguments.
+
+## Bounded feature-answer workflow
+
+Use this policy in the active agent task context for source-backed code questions. Make the first `chaos_feature` query with the user's question, repository, normal budget, `persist: false`, and `follow_up_hint: true`. The optional `Source follow-up:` warning names a competitive implementation whose evidence is incomplete. It does not perform a lookup.
+
+- If the code establishes the requested source and value, answer with exact source citations.
+- If different plausible source entities have distinct values and the request leaves the identity open, report each scoped value and ask which applies. Do not infer intent from retrieval rank or translated common nouns. A file name, identifier or error message alone cannot establish business meaning.
+- If the warning names a competing path and you would choose a single value from another source while excluding it, inspect the warned exact path once for the missing use or condition before deciding, unless the user identified the exact source or clearly distinguished the entity. If both relevant values are already grounded, clarify scope directly.
+- If relevant evidence covers the wrong operation or lacks the requested implementation, make one focused follow-up on the missing property, action, or symbol. Prefer precise source identifiers and a repository-relative path when known. If a qualified long body is truncated before a necessary return or condition, use at most twice the initial budget (bounded by 16000) for that exact-path lookup. Use the initial budget for smaller lookups. Leave `follow_up_hint` false on a follow-up.
+- A warning that the explicitly requested source is absent is sufficient to abstain. Stop after at most two feature calls. Cite precise snippets and paths, including the qualification or missing implementation where material.
+
+The measured workflow is an explicit agent-task policy. MCP server instructions alone were less consistent in the agent comparison. See `docs/agent-followup.md` for the evidence audit and the measured limits.
+
 
 ## Tools
 
@@ -115,7 +122,7 @@ once; `delta.fallback` says why. Use after every edit, commit, pull or checkout.
 Returns `changed`, `purged`, nodes, chunks, `chunks_embedded`, `communities_changed`,
 `summaries_recomputed`, warnings, provenance.
 
-### feature — `chaos feature "<question>" [--budget N] [--no-persist] [--json] [--repos a b | --all-repos] [--entry <field>]` / `chaos_feature`
+### feature — `chaos feature "<question>" [--budget N] [--no-persist] [--json] [--repos a b | --all-repos] [--entry <field>] [--follow-up-hint]` / `chaos_feature`
 
 Answer ONE feature question from the index without reading source: routes to the matching feature
 communities, retrieves the relevant chunks (literal identifiers named in the question over the
@@ -146,6 +153,7 @@ CDK app runs shows no resolver; it is never guessed.
 | `project` | string | chaos.toml for `repos`/`all_repos` (CLI global `--project`) |
 | `budget_tokens` | integer | default 6000, min 1000, max 16000; across repos, split evenly (≥ 1000 each) (CLI `--budget`) |
 | `persist` | boolean | default `true` (CLI `--no-persist`) |
+| `follow_up_hint` | boolean | default `false`; surface an incomplete competitive source path (CLI `--follow-up-hint`) |
 | `entry` | string | GraphQL field to start from: `Mutation.createLab` or `createLab` (CLI `--entry`) |
 
 Return fields: `features[]` (`id`, `label`, `score`, `summary`, `files`), `excerpts[]` (`path`,
@@ -241,13 +249,13 @@ indexed first.
 ## Token discipline
 
 - Read `excerpts[].code` from the `feature` return instead of opening files. Each excerpt carries
-  the exact `path` and `lines`; only open the source when the excerpt is `code_truncated` and the
-  missing body matters. Raise `budget_tokens` (up to 16000) before falling back to file reads.
+  the exact `path` and `lines`. When a necessary body or use is missing, make one exact-path
+  follow-up with at most twice the initial budget, capped at 16000. State remaining evidence gaps.
 - `page_cached: true` on `feature`, and `pages_cached` on `compose`, mean the page already holds
   this content. Do not re-open or re-ingest cached pages; the return payload is the answer.
 - Ask one focused question per `feature` call rather than one broad question with a large budget.
 - Run `add` before asking about code you just changed; otherwise the answer describes the old code.
-- If the embedder or Postgres is down, indexing fails loudly. Report the `doctor` failure; never
+- If the configured code store or embedder is unavailable, indexing fails loudly. Report the `doctor` failure; never
   substitute fake vectors or a script over the target repo.
 
 ## Development rules (working on Chaos itself)
@@ -257,7 +265,7 @@ indexed first.
   doctor) wires them. Never import `crate::adapters` from domain, ports, or application.
 - Tool descriptions and schemas live only in `src/application/tools.rs`; CLI help, MCP
   `tools/list`, and the roster test all derive from it.
-- Keep MCP on stdio, newline-delimited JSON-RPC 2.0. Keep persistence in Postgres + pgvector
-  (`migrations/001_init.sql`). Keep extraction tree-sitter in Rust — no Node/Python sidecars.
+- Keep MCP on stdio, newline-delimited JSON-RPC 2.0. Use the configured Relate code store through its ports; the legacy Postgres adapter is retained
+  for compatibility. Keep tree-sitter extraction in Rust.
 - Validate: `cargo fmt --check`, `cargo test`, `cargo clippy --all-targets -- -D warnings`.
 - Legacy 0.24 code exists only at git tag `archive/v0.24-legacy`; do not reintroduce it.
