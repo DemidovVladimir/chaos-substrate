@@ -1536,14 +1536,22 @@ pub async fn feature(
         && req.entry.is_none()
         && anchor_hits.is_empty()
     {
-        super::implementation_leads::discover(
+        match super::implementation_leads::discover(
             deps.search,
             repo,
             &excerpts,
             &kept_graph,
             &node_by_id,
+            &path_by_file,
         )
-        .await?
+        .await
+        {
+            Ok(lead) => lead,
+            Err(error) => {
+                tracing::warn!(%error, "implementation lead lookup failed");
+                None
+            }
+        }
     } else {
         None
     };
@@ -1765,6 +1773,7 @@ mod tests {
         semantic: Vec<Hit>,
         keyword: Vec<Hit>,
         literal: Vec<Hit>,
+        declaration_hits: BTreeMap<String, Vec<Hit>>,
         edges: Vec<Edge>,
         nodes: Vec<Node>,
         expansion: Vec<Chunk>,
@@ -1838,7 +1847,7 @@ mod tests {
             limit: i64,
         ) -> Result<Vec<Hit>> {
             self.log(format!("declarations {name} limit={limit}"));
-            Ok(Vec::new())
+            Ok(self.declaration_hits.get(name).cloned().unwrap_or_default())
         }
         async fn communities_by_embedding(
             &self,
@@ -2430,6 +2439,56 @@ mod tests {
         );
         assert!(!warning.contains("tests/"));
         assert_ne!(default.content_hash, hinted.content_hash);
+    }
+
+    #[tokio::test]
+    async fn documentation_only_leads_require_indexed_executable_declarations_and_respect_scope() {
+        let mut doc = hit(chunk(61, Some(601), 110, 100), 0.99);
+        doc.path = "docs/policy.md".into();
+        doc.chunk.body = "The guide refers to `decideApproval` and `imaginaryGuard`.".into();
+        let mut code = hit(chunk(62, Some(602), 111, 150), 0.9);
+        code.path = "src/approval.ts".into();
+        code.chunk.header =
+            "// file: src/approval.ts (typescript) L1-9\n// kind: function  name: decideApproval"
+                .into();
+        code.chunk.body = "const decideApproval = () => true;".into();
+        let script = Script {
+            semantic: vec![doc.clone()],
+            keyword: vec![doc],
+            nodes: vec![node(601, 110, NodeKind::Section, "Policy")],
+            paths: vec![(id(110), "docs/policy.md".into())],
+            respect_semantic_scope: true,
+            declaration_hits: BTreeMap::from([("decideApproval".into(), vec![code])]),
+            ..Default::default()
+        };
+        let request = |question| FeatureRequest {
+            persist: false,
+            follow_up_hint: true,
+            ..FeatureRequest::new(question)
+        };
+        let hinted = run(
+            &script,
+            &MemPages::default(),
+            request("How is approval decided?"),
+        )
+        .await;
+        let lead = hinted
+            .warnings
+            .iter()
+            .find(|w| w.starts_with("Implementation leads:"))
+            .unwrap();
+        assert!(lead.contains("decideApproval") && lead.contains("src/approval.ts"));
+        assert!(!lead.contains("imaginaryGuard") && lead.len() <= 640);
+        let scoped = run(
+            &script,
+            &MemPages::default(),
+            request("How is approval described in `docs/policy.md`?"),
+        )
+        .await;
+        assert!(!scoped
+            .warnings
+            .iter()
+            .any(|w| w.starts_with("Implementation leads:")));
     }
 
     #[tokio::test]
