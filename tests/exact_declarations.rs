@@ -133,6 +133,20 @@ async fn check<S: IndexStore + SearchStore + CommunityStore>(store: &S) -> Resul
         "InitializeAccount",
         "function InitializeAccount() {}",
     );
+    unit(
+        &mut bundle,
+        &repo,
+        "src/live/Policy.ts",
+        "resolveScope",
+        "function resolveScope() { return 43; }",
+    );
+    unit(
+        &mut bundle,
+        &repo,
+        "src/archive/Policy.ts",
+        "resolveScope",
+        "function resolveScope() { return 44; }",
+    );
     store.replace_repo(repo.id, &bundle).await?;
     let other_path = format!("{}/independent", repo.root_path);
     let foreign = Repo {
@@ -245,6 +259,47 @@ async fn check<S: IndexStore + SearchStore + CommunityStore>(store: &S) -> Resul
         2
     );
     assert!(answer.tokens_used <= 1000);
+
+    let ask = |question| {
+        feature(
+            Deps {
+                search: store,
+                communities: store,
+                embedder: &embedder,
+                pages: &FsPages,
+            },
+            &repo,
+            Path::new(&repo.root_path),
+            FeatureRequest {
+                budget_tokens: 1000,
+                persist: false,
+                ..FeatureRequest::new(question)
+            },
+        )
+    };
+    let scoped = ask("What does initializeAccount return in src/other.ts?").await?;
+    assert_eq!(scoped.excerpts[0].path, "src/other.ts");
+    assert!(scoped.excerpts[0].code.contains("alternativeAccount()"));
+    assert!(scoped.excerpts.iter().all(|e| e.path == "src/other.ts"));
+    let ambiguous = ask("What does resolveScope return in Policy.ts?").await?;
+    assert!(ambiguous
+        .warnings
+        .iter()
+        .any(|w| w.contains("src/live/Policy.ts") && w.contains("src/archive/Policy.ts")));
+    assert!(ambiguous
+        .excerpts
+        .iter()
+        .any(|e| e.path == "src/live/Policy.ts" && e.code.contains("return 43;")));
+    assert!(ambiguous
+        .excerpts
+        .iter()
+        .any(|e| e.path == "src/archive/Policy.ts" && e.code.contains("return 44;")));
+    let missing = ask("What does resolveScope return in src/missing/Policy.ts?").await?;
+    assert!(missing.excerpts.is_empty());
+    assert!(missing
+        .warnings
+        .iter()
+        .any(|w| w.contains("src/missing/Policy.ts")));
     Ok(())
 }
 
