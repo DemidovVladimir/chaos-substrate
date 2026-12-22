@@ -126,6 +126,14 @@ mod tests {
             .unwrap()
             .contains("Mutation.createLab"));
         assert_eq!(feature.input_schema["required"], json!(["question"]));
+        assert_eq!(
+            feature.input_schema["properties"]["follow_up_hint"]["type"],
+            "boolean"
+        );
+        assert_eq!(
+            feature.input_schema["properties"]["follow_up_hint"]["default"],
+            false
+        );
         assert_eq!(TOOL_NAMES.len(), 7);
     }
 }

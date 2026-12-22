@@ -75,6 +75,8 @@ pub struct FeatureRequest {
     /// Clamped to `MIN_BUDGET..=MAX_BUDGET`.
     pub budget_tokens: usize,
     pub persist: bool,
+    /// Opt into a bounded source-follow-up lead for incomplete competing evidence.
+    pub follow_up_hint: bool,
     /// GraphQL field to start from: a coordinate (`Mutation.createLab`) or a
     /// root field name (`createLab`). A coordinate in the question anchors
     /// without it.
@@ -87,6 +89,7 @@ impl FeatureRequest {
             question: question.into(),
             budget_tokens: DEFAULT_BUDGET,
             persist: true,
+            follow_up_hint: false,
             entry: None,
         }
     }
@@ -2183,6 +2186,7 @@ mod tests {
             question: question.into(),
             budget_tokens: MIN_BUDGET,
             persist: false,
+            follow_up_hint: false,
             entry: None,
         };
         let named = run(
@@ -2268,6 +2272,27 @@ mod tests {
         assert!(alternative.code_truncated);
         assert!(alternative.lines[0] <= 154 && alternative.lines[1] >= 154);
         assert!(out.tokens_used <= 2000);
+        assert!(!out
+            .warnings
+            .iter()
+            .any(|w| w.starts_with("Source follow-up:")));
+        let hinted = run(
+            &script,
+            &MemPages::default(),
+            FeatureRequest {
+                budget_tokens: 2000,
+                persist: false,
+                follow_up_hint: true,
+                ..FeatureRequest::new("¿Cuántos intentos admite la entrega de notificaciones?")
+            },
+        )
+        .await;
+        assert_eq!(hinted.excerpts, out.excerpts);
+        assert_eq!(hinted.tokens_used, out.tokens_used);
+        assert!(hinted
+            .warnings
+            .iter()
+            .any(|w| w.starts_with("Source follow-up: src/f101.rs ")));
     }
 
     #[tokio::test]
@@ -2793,6 +2818,7 @@ mod tests {
             &MemPages::default(),
             FeatureRequest {
                 persist: false,
+                follow_up_hint: false,
                 entry: Some("createLab".into()),
                 ..FeatureRequest::new("how are labs made")
             },
@@ -2813,6 +2839,7 @@ mod tests {
             &MemPages::default(),
             FeatureRequest {
                 persist: false,
+                follow_up_hint: false,
                 entry: Some("Mutation.deleteLab".into()),
                 ..FeatureRequest::new("how are labs made")
             },
@@ -2832,6 +2859,7 @@ mod tests {
             &MemPages::default(),
             FeatureRequest {
                 persist: false,
+                follow_up_hint: false,
                 entry: Some("create lab".into()),
                 ..FeatureRequest::new("how are labs made")
             },
@@ -2927,6 +2955,7 @@ mod tests {
                 question: "alpha".into(),
                 budget_tokens: 1000,
                 persist: false,
+                follow_up_hint: false,
                 entry: None,
             },
         )
@@ -2960,6 +2989,7 @@ mod tests {
                 question: "alpha".into(),
                 budget_tokens: 10,
                 persist: false,
+                follow_up_hint: false,
                 entry: None,
             },
         )
