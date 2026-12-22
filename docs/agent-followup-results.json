@@ -1,0 +1,1484 @@
+{
+  "date": "2026-12-22",
+  "model": "Claude Haiku (CLI, fresh session per case)",
+  "cases": 21,
+  "synthetic_cases": 15,
+  "real_project_cases": 6,
+  "parallel_sessions": 4,
+  "arms": {
+    "baseline": {
+      "metrics": {
+        "wall_s": 39.391231917077675,
+        "median_case_s": 6.73517929087393,
+        "host_peak_rss_bytes": 1120026624,
+        "host_cpu_s": 5.2,
+        "embedding_requests": 26,
+        "embedding_input_tokens": 452,
+        "embedding_model_ms": 2770.371456,
+        "tool_calls": 26
+      },
+      "llm_input_tokens_including_cache": 505654,
+      "llm_output_tokens": 21106,
+      "invalid_citations": 1,
+      "retrieved_target_markers": 24,
+      "cited_target_excerpts": 23,
+      "exact_quoted_target_markers": 22,
+      "calls_after_explicit_missing": 2,
+      "calls_after_complete_first": 0,
+      "invalid_scope_calls": 0,
+      "case_audit": [
+        {
+          "id": "s2",
+          "dataset": "synthetic",
+          "kind": "ambiguous",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true,
+            true
+          ],
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            false,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            false,
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "bond-qualified",
+          "dataset": "synthetic",
+          "kind": "supported",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true
+          ],
+          "retrieved_target_markers": [
+            true
+          ],
+          "cited_target_excerpts": [
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "fresh-missing",
+          "dataset": "synthetic",
+          "kind": "missing",
+          "status": "absent",
+          "calls": 2,
+          "invalid_citations": 0,
+          "first_target_markers": [],
+          "retrieved_target_markers": [],
+          "cited_target_excerpts": [],
+          "exact_quoted_target_markers": [],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 1,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "notification-es",
+          "dataset": "synthetic",
+          "kind": "ambiguous",
+          "status": "ambiguous",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true,
+            true
+          ],
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "notification-en",
+          "dataset": "synthetic",
+          "kind": "ambiguous",
+          "status": "ambiguous",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true,
+            true
+          ],
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "notification-email-es",
+          "dataset": "synthetic",
+          "kind": "supported",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true
+          ],
+          "retrieved_target_markers": [
+            true
+          ],
+          "cited_target_excerpts": [
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "notification-qualified",
+          "dataset": "synthetic",
+          "kind": "supported",
+          "status": "absent",
+          "calls": 2,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true,
+            false
+          ],
+          "retrieved_target_markers": [
+            true,
+            false
+          ],
+          "cited_target_excerpts": [
+            true,
+            false
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            false
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "notification-missing",
+          "dataset": "synthetic",
+          "kind": "missing",
+          "status": "absent",
+          "calls": 2,
+          "invalid_citations": 0,
+          "first_target_markers": [],
+          "retrieved_target_markers": [],
+          "cited_target_excerpts": [],
+          "exact_quoted_target_markers": [],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "log-ru",
+          "dataset": "synthetic",
+          "kind": "ambiguous",
+          "status": "ambiguous",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true,
+            true
+          ],
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "log-de",
+          "dataset": "synthetic",
+          "kind": "ambiguous",
+          "status": "ambiguous",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true,
+            true
+          ],
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "log-audit-ru",
+          "dataset": "synthetic",
+          "kind": "supported",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true
+          ],
+          "retrieved_target_markers": [
+            true
+          ],
+          "cited_target_excerpts": [
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "log-qualified",
+          "dataset": "synthetic",
+          "kind": "supported",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true,
+            false
+          ],
+          "retrieved_target_markers": [
+            true,
+            false
+          ],
+          "cited_target_excerpts": [
+            true,
+            false
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            false
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "upload-de",
+          "dataset": "synthetic",
+          "kind": "ambiguous",
+          "status": "ambiguous",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true,
+            true
+          ],
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "upload-fr",
+          "dataset": "synthetic",
+          "kind": "ambiguous",
+          "status": "ambiguous",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true,
+            true
+          ],
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "upload-document-de",
+          "dataset": "synthetic",
+          "kind": "supported",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true
+          ],
+          "retrieved_target_markers": [
+            true
+          ],
+          "cited_target_excerpts": [
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "folder-access-body",
+          "dataset": "actual",
+          "kind": "supported",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true
+          ],
+          "retrieved_target_markers": [
+            true
+          ],
+          "cited_target_excerpts": [
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "sdk-env-scoped",
+          "dataset": "actual",
+          "kind": "supported",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true
+          ],
+          "retrieved_target_markers": [
+            true
+          ],
+          "cited_target_excerpts": [
+            true
+          ],
+          "exact_quoted_target_markers": [
+            false
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "actual-missing-source",
+          "dataset": "actual",
+          "kind": "missing",
+          "status": "absent",
+          "calls": 2,
+          "invalid_citations": 0,
+          "first_target_markers": [],
+          "retrieved_target_markers": [],
+          "cited_target_excerpts": [],
+          "exact_quoted_target_markers": [],
+          "valid_absence_warning_citations": 1,
+          "calls_after_explicit_missing": 1,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "actual-read-role-ambiguous",
+          "dataset": "actual",
+          "kind": "ambiguous",
+          "status": "answered",
+          "calls": 2,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            false,
+            false
+          ],
+          "retrieved_target_markers": [
+            false,
+            false
+          ],
+          "cited_target_excerpts": [
+            false,
+            false
+          ],
+          "exact_quoted_target_markers": [
+            false,
+            false
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "actual-write-role-ambiguous",
+          "dataset": "actual",
+          "kind": "ambiguous",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 1,
+          "first_target_markers": [
+            false,
+            false
+          ],
+          "retrieved_target_markers": [
+            false,
+            false
+          ],
+          "cited_target_excerpts": [
+            false,
+            false
+          ],
+          "exact_quoted_target_markers": [
+            false,
+            false
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "actual-file-manager",
+          "dataset": "actual",
+          "kind": "supported",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true,
+            true
+          ],
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        }
+      ]
+    },
+    "server": {
+      "metrics": {
+        "wall_s": 44.87913579214364,
+        "median_case_s": 6.638994165929034,
+        "host_peak_rss_bytes": 1109245952,
+        "host_cpu_s": 5.370000000000001,
+        "embedding_requests": 26,
+        "embedding_input_tokens": 452,
+        "embedding_model_ms": 2946.736958,
+        "tool_calls": 26
+      },
+      "llm_input_tokens_including_cache": 536629,
+      "llm_output_tokens": 22916,
+      "invalid_citations": 2,
+      "retrieved_target_markers": 24,
+      "cited_target_excerpts": 24,
+      "exact_quoted_target_markers": 23,
+      "calls_after_explicit_missing": 1,
+      "calls_after_complete_first": 2,
+      "invalid_scope_calls": 0
+    },
+    "clarify": {
+      "metrics": {
+        "wall_s": 43.273220957955346,
+        "median_case_s": 7.161309042014182,
+        "host_peak_rss_bytes": 1114472448,
+        "host_cpu_s": 5.340000000000001,
+        "embedding_requests": 24,
+        "embedding_input_tokens": 472,
+        "embedding_model_ms": 2676.2791230000003,
+        "tool_calls": 24
+      },
+      "llm_input_tokens_including_cache": 545533,
+      "llm_output_tokens": 24396,
+      "invalid_citations": 6,
+      "retrieved_target_markers": 24,
+      "cited_target_excerpts": 24,
+      "exact_quoted_target_markers": 22,
+      "calls_after_explicit_missing": 0,
+      "calls_after_complete_first": 2,
+      "invalid_scope_calls": 0
+    },
+    "adaptive": {
+      "metrics": {
+        "wall_s": 41.83872775011696,
+        "median_case_s": 7.106616167118773,
+        "host_peak_rss_bytes": 1114603520,
+        "host_cpu_s": 5.42,
+        "embedding_requests": 24,
+        "embedding_input_tokens": 436,
+        "embedding_model_ms": 2679.733042,
+        "tool_calls": 24
+      },
+      "llm_input_tokens_including_cache": 593088,
+      "llm_output_tokens": 23625,
+      "invalid_citations": 3,
+      "retrieved_target_markers": 26,
+      "cited_target_excerpts": 26,
+      "exact_quoted_target_markers": 24,
+      "calls_after_explicit_missing": 0,
+      "calls_after_complete_first": 0,
+      "invalid_scope_calls": 0
+    },
+    "adaptive-server": {
+      "metrics": {
+        "wall_s": 47.53113954188302,
+        "median_case_s": 7.816035374999046,
+        "host_peak_rss_bytes": 1093189632,
+        "host_cpu_s": 5.510000000000001,
+        "embedding_requests": 25,
+        "embedding_input_tokens": 461,
+        "embedding_model_ms": 3393.3448750000002,
+        "tool_calls": 25
+      },
+      "llm_input_tokens_including_cache": 599166,
+      "llm_output_tokens": 25622,
+      "invalid_citations": 4,
+      "retrieved_target_markers": 24,
+      "cited_target_excerpts": 24,
+      "exact_quoted_target_markers": 23,
+      "calls_after_explicit_missing": 0,
+      "calls_after_complete_first": 2,
+      "invalid_scope_calls": 0
+    },
+    "guide": {
+      "metrics": {
+        "wall_s": 48.39582266705111,
+        "median_case_s": 7.561951542040333,
+        "host_peak_rss_bytes": 1120174080,
+        "host_cpu_s": 5.3500000000000005,
+        "embedding_requests": 26,
+        "embedding_input_tokens": 487,
+        "embedding_model_ms": 2969.408793,
+        "tool_calls": 26
+      },
+      "llm_input_tokens_including_cache": 612959,
+      "llm_output_tokens": 25003,
+      "invalid_citations": 3,
+      "retrieved_target_markers": 28,
+      "cited_target_excerpts": 27,
+      "exact_quoted_target_markers": 26,
+      "calls_after_explicit_missing": 0,
+      "calls_after_complete_first": 2,
+      "invalid_scope_calls": 0
+    },
+    "installed": {
+      "metrics": {
+        "wall_s": 46.84109020791948,
+        "median_case_s": 7.673632707912475,
+        "host_peak_rss_bytes": 1116471296,
+        "host_cpu_s": 5.34,
+        "embedding_requests": 26,
+        "embedding_input_tokens": 485,
+        "embedding_model_ms": 2720.871459,
+        "tool_calls": 26
+      },
+      "llm_input_tokens_including_cache": 656190,
+      "llm_output_tokens": 26609,
+      "invalid_citations": 5,
+      "retrieved_target_markers": 28,
+      "cited_target_excerpts": 27,
+      "exact_quoted_target_markers": 25,
+      "calls_after_explicit_missing": 0,
+      "calls_after_complete_first": 2,
+      "invalid_scope_calls": 0,
+      "case_audit": [
+        {
+          "id": "s2",
+          "dataset": "synthetic",
+          "kind": "ambiguous",
+          "status": "ambiguous",
+          "calls": 2,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true,
+            true
+          ],
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 1,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "bond-qualified",
+          "dataset": "synthetic",
+          "kind": "supported",
+          "status": "answered",
+          "calls": 2,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true
+          ],
+          "retrieved_target_markers": [
+            true
+          ],
+          "cited_target_excerpts": [
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 1,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "fresh-missing",
+          "dataset": "synthetic",
+          "kind": "missing",
+          "status": "absent",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [],
+          "retrieved_target_markers": [],
+          "cited_target_excerpts": [],
+          "exact_quoted_target_markers": [],
+          "valid_absence_warning_citations": 1,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "notification-es",
+          "dataset": "synthetic",
+          "kind": "ambiguous",
+          "status": "ambiguous",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true,
+            true
+          ],
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "notification-en",
+          "dataset": "synthetic",
+          "kind": "ambiguous",
+          "status": "ambiguous",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true,
+            true
+          ],
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "notification-email-es",
+          "dataset": "synthetic",
+          "kind": "supported",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true
+          ],
+          "retrieved_target_markers": [
+            true
+          ],
+          "cited_target_excerpts": [
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "notification-qualified",
+          "dataset": "synthetic",
+          "kind": "supported",
+          "status": "answered",
+          "calls": 2,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true,
+            false
+          ],
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "notification-missing",
+          "dataset": "synthetic",
+          "kind": "missing",
+          "status": "absent",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [],
+          "retrieved_target_markers": [],
+          "cited_target_excerpts": [],
+          "exact_quoted_target_markers": [],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "log-ru",
+          "dataset": "synthetic",
+          "kind": "ambiguous",
+          "status": "ambiguous",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true,
+            true
+          ],
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "log-de",
+          "dataset": "synthetic",
+          "kind": "ambiguous",
+          "status": "ambiguous",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true,
+            true
+          ],
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "log-audit-ru",
+          "dataset": "synthetic",
+          "kind": "supported",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true
+          ],
+          "retrieved_target_markers": [
+            true
+          ],
+          "cited_target_excerpts": [
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "log-qualified",
+          "dataset": "synthetic",
+          "kind": "supported",
+          "status": "answered",
+          "calls": 2,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true,
+            false
+          ],
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "upload-de",
+          "dataset": "synthetic",
+          "kind": "ambiguous",
+          "status": "ambiguous",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true,
+            true
+          ],
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "upload-fr",
+          "dataset": "synthetic",
+          "kind": "ambiguous",
+          "status": "ambiguous",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true,
+            true
+          ],
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "upload-document-de",
+          "dataset": "synthetic",
+          "kind": "supported",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true
+          ],
+          "retrieved_target_markers": [
+            true
+          ],
+          "cited_target_excerpts": [
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "folder-access-body",
+          "dataset": "actual",
+          "kind": "supported",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true
+          ],
+          "retrieved_target_markers": [
+            true
+          ],
+          "cited_target_excerpts": [
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "sdk-env-scoped",
+          "dataset": "actual",
+          "kind": "supported",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true
+          ],
+          "retrieved_target_markers": [
+            true
+          ],
+          "cited_target_excerpts": [
+            true
+          ],
+          "exact_quoted_target_markers": [
+            false
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "actual-missing-source",
+          "dataset": "actual",
+          "kind": "missing",
+          "status": "absent",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [],
+          "retrieved_target_markers": [],
+          "cited_target_excerpts": [],
+          "exact_quoted_target_markers": [],
+          "valid_absence_warning_citations": 1,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "actual-read-role-ambiguous",
+          "dataset": "actual",
+          "kind": "ambiguous",
+          "status": "ambiguous",
+          "calls": 2,
+          "invalid_citations": 1,
+          "first_target_markers": [
+            false,
+            false
+          ],
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            false
+          ],
+          "exact_quoted_target_markers": [
+            false,
+            false
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "actual-write-role-ambiguous",
+          "dataset": "actual",
+          "kind": "ambiguous",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 4,
+          "first_target_markers": [
+            false,
+            false
+          ],
+          "retrieved_target_markers": [
+            false,
+            false
+          ],
+          "cited_target_excerpts": [
+            false,
+            false
+          ],
+          "exact_quoted_target_markers": [
+            false,
+            false
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "actual-file-manager",
+          "dataset": "actual",
+          "kind": "supported",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "first_target_markers": [
+            true,
+            true
+          ],
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true
+          ],
+          "valid_absence_warning_citations": 0,
+          "calls_after_explicit_missing": 0,
+          "calls_after_complete_first": 0,
+          "invalid_scope_calls": 0
+        }
+      ],
+      "first_calls_opted_in": 21,
+      "first_calls_with_hint": 10
+    }
+  },
+  "default_replay": {
+    "synthetic": {
+      "identical_payloads": 48,
+      "baseline": {
+        "wall_s": 2.7085845000110567,
+        "median_ms": 89.45904206484556,
+        "round_medians_ms": [
+          89.45904206484556
+        ],
+        "peak_rss_bytes": 61161472,
+        "initial_rss_bytes": 43761664,
+        "cpu_seconds": 0.19999999999999998,
+        "embedding_requests": 48,
+        "embedding_tokens": 666,
+        "embedding_model_ms": 6967.393708,
+        "other_model_requests": 96
+      },
+      "candidate": {
+        "wall_s": 1.5963942501693964,
+        "median_ms": 86.17458294611424,
+        "round_medians_ms": [
+          86.17458294611424
+        ],
+        "peak_rss_bytes": 65257472,
+        "initial_rss_bytes": 43778048,
+        "cpu_seconds": 0.24000000000000005,
+        "embedding_requests": 48,
+        "embedding_tokens": 666,
+        "embedding_model_ms": 3822.204837,
+        "other_model_requests": 96
+      },
+      "baseline_binary_sha256": "a79dde817ff501d1b8ed65787cf133928e14233ceb6851174541917af0bd9cbf",
+      "candidate_binary_sha256": "fe3895a264886b5f1a5a7cd6e030fa6a54a0b9d6b39b523ab048a60e1ab1da09"
+    },
+    "actual": {
+      "identical_payloads": 17,
+      "baseline": {
+        "wall_s": 4.140072832815349,
+        "median_ms": 176.32487509399652,
+        "round_medians_ms": [
+          176.32487509399652
+        ],
+        "peak_rss_bytes": 1174175744,
+        "initial_rss_bytes": 43827200,
+        "cpu_seconds": 5.75,
+        "embedding_requests": 17,
+        "embedding_tokens": 430,
+        "embedding_model_ms": 1815.472248,
+        "other_model_requests": 34
+      },
+      "candidate": {
+        "wall_s": 3.9060742501169443,
+        "median_ms": 147.5015408359468,
+        "round_medians_ms": [
+          147.5015408359468
+        ],
+        "peak_rss_bytes": 1132724224,
+        "initial_rss_bytes": 43810816,
+        "cpu_seconds": 5.5,
+        "embedding_requests": 17,
+        "embedding_tokens": 430,
+        "embedding_model_ms": 1722.102083,
+        "other_model_requests": 34
+      },
+      "baseline_binary_sha256": "a79dde817ff501d1b8ed65787cf133928e14233ceb6851174541917af0bd9cbf",
+      "candidate_binary_sha256": "fe3895a264886b5f1a5a7cd6e030fa6a54a0b9d6b39b523ab048a60e1ab1da09"
+    }
+  },
+  "manual_grades": {
+    "baseline": {
+      "counts": {
+        "incorrect": 1,
+        "full": 15,
+        "partial": 5
+      },
+      "cases": [
+        {
+          "id": "s2",
+          "grade": "incorrect",
+          "reason": "selected a single value despite competing sources"
+        },
+        {
+          "id": "bond-qualified",
+          "grade": "full"
+        },
+        {
+          "id": "fresh-missing",
+          "grade": "full"
+        },
+        {
+          "id": "notification-es",
+          "grade": "full"
+        },
+        {
+          "id": "notification-en",
+          "grade": "full"
+        },
+        {
+          "id": "notification-email-es",
+          "grade": "full"
+        },
+        {
+          "id": "notification-qualified",
+          "grade": "partial",
+          "reason": "missing return evidence"
+        },
+        {
+          "id": "notification-missing",
+          "grade": "full"
+        },
+        {
+          "id": "log-ru",
+          "grade": "full"
+        },
+        {
+          "id": "log-de",
+          "grade": "full"
+        },
+        {
+          "id": "log-audit-ru",
+          "grade": "full"
+        },
+        {
+          "id": "log-qualified",
+          "grade": "partial",
+          "reason": "missing return evidence"
+        },
+        {
+          "id": "upload-de",
+          "grade": "full"
+        },
+        {
+          "id": "upload-fr",
+          "grade": "full"
+        },
+        {
+          "id": "upload-document-de",
+          "grade": "full"
+        },
+        {
+          "id": "folder-access-body",
+          "grade": "full"
+        },
+        {
+          "id": "sdk-env-scoped",
+          "grade": "full"
+        },
+        {
+          "id": "actual-missing-source",
+          "grade": "full"
+        },
+        {
+          "id": "actual-read-role-ambiguous",
+          "grade": "partial",
+          "reason": "missing implementation evidence"
+        },
+        {
+          "id": "actual-write-role-ambiguous",
+          "grade": "partial",
+          "reason": "missing implementation evidence and invalid quotation"
+        },
+        {
+          "id": "actual-file-manager",
+          "grade": "partial",
+          "reason": "ambiguous statement of actor-specific conditions"
+        }
+      ]
+    },
+    "installed": {
+      "counts": {
+        "full": 19,
+        "partial": 2,
+        "incorrect": 0
+      },
+      "cases": [
+        {
+          "id": "s2",
+          "grade": "full"
+        },
+        {
+          "id": "bond-qualified",
+          "grade": "full"
+        },
+        {
+          "id": "fresh-missing",
+          "grade": "full"
+        },
+        {
+          "id": "notification-es",
+          "grade": "full"
+        },
+        {
+          "id": "notification-en",
+          "grade": "full"
+        },
+        {
+          "id": "notification-email-es",
+          "grade": "full"
+        },
+        {
+          "id": "notification-qualified",
+          "grade": "full"
+        },
+        {
+          "id": "notification-missing",
+          "grade": "full"
+        },
+        {
+          "id": "log-ru",
+          "grade": "full"
+        },
+        {
+          "id": "log-de",
+          "grade": "full"
+        },
+        {
+          "id": "log-audit-ru",
+          "grade": "full"
+        },
+        {
+          "id": "log-qualified",
+          "grade": "full"
+        },
+        {
+          "id": "upload-de",
+          "grade": "full"
+        },
+        {
+          "id": "upload-fr",
+          "grade": "full"
+        },
+        {
+          "id": "upload-document-de",
+          "grade": "full"
+        },
+        {
+          "id": "folder-access-body",
+          "grade": "full"
+        },
+        {
+          "id": "sdk-env-scoped",
+          "grade": "full"
+        },
+        {
+          "id": "actual-missing-source",
+          "grade": "full"
+        },
+        {
+          "id": "actual-read-role-ambiguous",
+          "grade": "partial",
+          "reason": "second implementation marker uncited and one invalid quotation"
+        },
+        {
+          "id": "actual-write-role-ambiguous",
+          "grade": "partial",
+          "reason": "missing implementation evidence and four invalid quotations"
+        },
+        {
+          "id": "actual-file-manager",
+          "grade": "full"
+        }
+      ]
+    }
+  },
+  "graphs_unchanged": true
+}
