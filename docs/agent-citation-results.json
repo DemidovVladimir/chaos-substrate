@@ -1,0 +1,1250 @@
+{
+  "date": "2026-12-22",
+  "model": "Claude Haiku, fresh CLI sessions, four concurrent",
+  "graphs_unchanged": true,
+  "full_comparison": {
+    "installed": {
+      "cases": 28,
+      "metrics": {
+        "wall_s": 62.095485124969855,
+        "median_case_s": 7.931345437536947,
+        "host_peak_rss_bytes": 1179549696,
+        "host_cpu_s": 5.6000000000000005,
+        "embedding_requests": 32,
+        "embedding_input_tokens": 606,
+        "embedding_model_ms": 3671.550832,
+        "tool_calls": 32
+      },
+      "citations": 104,
+      "invalid_citations": 2,
+      "valid_source_references": 0,
+      "target_markers": 45,
+      "retrieved_target_markers": 41,
+      "cited_target_excerpts": 41,
+      "target_line_citations": 39,
+      "exact_quoted_target_markers": 39,
+      "calls_after_explicit_missing": 0,
+      "invalid_scope_calls": 1,
+      "agent_input_tokens_including_cache": 776876,
+      "agent_output_tokens": 33039
+    },
+    "authority": {
+      "cases": 28,
+      "metrics": {
+        "wall_s": 72.53286091680638,
+        "median_case_s": 8.408471311908215,
+        "host_peak_rss_bytes": 1124892672,
+        "host_cpu_s": 6.7,
+        "embedding_requests": 38,
+        "embedding_input_tokens": 737,
+        "embedding_model_ms": 4550.6291280000005,
+        "tool_calls": 38
+      },
+      "citations": 116,
+      "invalid_citations": 1,
+      "valid_source_references": 0,
+      "target_markers": 45,
+      "retrieved_target_markers": 42,
+      "cited_target_excerpts": 42,
+      "target_line_citations": 38,
+      "exact_quoted_target_markers": 36,
+      "calls_after_explicit_missing": 0,
+      "invalid_scope_calls": 0,
+      "agent_input_tokens_including_cache": 927557,
+      "agent_output_tokens": 41144
+    },
+    "authority-minimal": {
+      "cases": 28,
+      "metrics": {
+        "wall_s": 70.32806179113686,
+        "median_case_s": 8.43995560449548,
+        "host_peak_rss_bytes": 1179287552,
+        "host_cpu_s": 5.750000000000001,
+        "embedding_requests": 34,
+        "embedding_input_tokens": 678,
+        "embedding_model_ms": 3970.450171,
+        "tool_calls": 35
+      },
+      "citations": 106,
+      "invalid_citations": 3,
+      "valid_source_references": 0,
+      "target_markers": 45,
+      "retrieved_target_markers": 44,
+      "cited_target_excerpts": 44,
+      "target_line_citations": 39,
+      "exact_quoted_target_markers": 39,
+      "calls_after_explicit_missing": 0,
+      "invalid_scope_calls": 1,
+      "agent_input_tokens_including_cache": 933388,
+      "agent_output_tokens": 41221
+    },
+    "authority-scoped": {
+      "cases": 28,
+      "metrics": {
+        "wall_s": 59.85191637510434,
+        "median_case_s": 7.70026231254451,
+        "host_peak_rss_bytes": 1203945472,
+        "host_cpu_s": 5.800000000000001,
+        "embedding_requests": 34,
+        "embedding_input_tokens": 643,
+        "embedding_model_ms": 3524.114045,
+        "tool_calls": 34
+      },
+      "citations": 113,
+      "invalid_citations": 3,
+      "valid_source_references": 0,
+      "target_markers": 45,
+      "retrieved_target_markers": 44,
+      "cited_target_excerpts": 44,
+      "target_line_citations": 41,
+      "exact_quoted_target_markers": 41,
+      "calls_after_explicit_missing": 0,
+      "invalid_scope_calls": 0,
+      "agent_input_tokens_including_cache": 848765,
+      "agent_output_tokens": 35477
+    }
+  },
+  "actual_only_comparison": {
+    "installed": {
+      "cases": 13,
+      "metrics": {
+        "wall_s": 33.288109458982944,
+        "median_case_s": 7.1299724171403795,
+        "host_peak_rss_bytes": 1160658944,
+        "host_cpu_s": 5.13,
+        "embedding_requests": 14,
+        "embedding_input_tokens": 338,
+        "embedding_model_ms": 1680.676791,
+        "tool_calls": 14
+      },
+      "citations": 61,
+      "invalid_citations": 2,
+      "valid_source_references": 0,
+      "target_markers": 23,
+      "retrieved_target_markers": 21,
+      "cited_target_excerpts": 21,
+      "target_line_citations": 15,
+      "exact_quoted_target_markers": 15,
+      "calls_after_explicit_missing": 0,
+      "invalid_scope_calls": 0,
+      "agent_input_tokens_including_cache": 419231,
+      "agent_output_tokens": 17567,
+      "case_audit": [
+        {
+          "id": "folder-access-body",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [
+            true
+          ],
+          "cited_target_excerpts": [
+            true
+          ],
+          "target_line_citations": [
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "sdk-env-scoped",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [
+            true
+          ],
+          "cited_target_excerpts": [
+            true
+          ],
+          "target_line_citations": [
+            false
+          ],
+          "exact_quoted_target_markers": [
+            false
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "actual-missing-source",
+          "status": "absent",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [],
+          "cited_target_excerpts": [],
+          "target_line_citations": [],
+          "exact_quoted_target_markers": [],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "actual-read-role-ambiguous",
+          "status": "ambiguous",
+          "calls": 2,
+          "invalid_citations": 1,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "target_line_citations": [
+            false,
+            false
+          ],
+          "exact_quoted_target_markers": [
+            false,
+            false
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "actual-write-role-ambiguous",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 1,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [
+            false,
+            false
+          ],
+          "cited_target_excerpts": [
+            false,
+            false
+          ],
+          "target_line_citations": [
+            false,
+            false
+          ],
+          "exact_quoted_target_markers": [
+            false,
+            false
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "actual-file-manager",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "target_line_citations": [
+            false,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            false,
+            true
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "grant-role-downgrade",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "target_line_citations": [
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "revoke-role-different",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "target_line_citations": [
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "role-expiry",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [
+            true
+          ],
+          "cited_target_excerpts": [
+            true
+          ],
+          "target_line_citations": [
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "terms-signature",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [
+            true,
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true,
+            true
+          ],
+          "target_line_citations": [
+            true,
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true,
+            true
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "access-reader-agent",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [
+            true,
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true,
+            true
+          ],
+          "target_line_citations": [
+            true,
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true,
+            true
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "active-agent-grant",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "target_line_citations": [
+            true,
+            false
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            false
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "folder-outsiders",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "target_line_citations": [
+            true,
+            false
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            false
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        }
+      ]
+    },
+    "authority-code": {
+      "cases": 13,
+      "metrics": {
+        "wall_s": 33.488391916966066,
+        "median_case_s": 9.034854165976867,
+        "host_peak_rss_bytes": 1097728000,
+        "host_cpu_s": 5.63,
+        "embedding_requests": 15,
+        "embedding_input_tokens": 371,
+        "embedding_model_ms": 1778.194336,
+        "tool_calls": 15
+      },
+      "citations": 52,
+      "invalid_citations": 4,
+      "valid_source_references": 0,
+      "target_markers": 23,
+      "retrieved_target_markers": 21,
+      "cited_target_excerpts": 21,
+      "target_line_citations": 17,
+      "exact_quoted_target_markers": 15,
+      "calls_after_explicit_missing": 0,
+      "invalid_scope_calls": 0,
+      "agent_input_tokens_including_cache": 454798,
+      "agent_output_tokens": 19168,
+      "case_audit": [
+        {
+          "id": "folder-access-body",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [
+            true
+          ],
+          "cited_target_excerpts": [
+            true
+          ],
+          "target_line_citations": [
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "sdk-env-scoped",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [
+            true
+          ],
+          "cited_target_excerpts": [
+            true
+          ],
+          "target_line_citations": [
+            false
+          ],
+          "exact_quoted_target_markers": [
+            false
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "actual-missing-source",
+          "status": "absent",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [],
+          "cited_target_excerpts": [],
+          "target_line_citations": [],
+          "exact_quoted_target_markers": [],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "actual-read-role-ambiguous",
+          "status": "ambiguous",
+          "calls": 2,
+          "invalid_citations": 2,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "target_line_citations": [
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            false
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "actual-write-role-ambiguous",
+          "status": "ambiguous",
+          "calls": 2,
+          "invalid_citations": 1,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [
+            false,
+            false
+          ],
+          "cited_target_excerpts": [
+            false,
+            false
+          ],
+          "target_line_citations": [
+            false,
+            false
+          ],
+          "exact_quoted_target_markers": [
+            false,
+            false
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "actual-file-manager",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "target_line_citations": [
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "grant-role-downgrade",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "target_line_citations": [
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "revoke-role-different",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "target_line_citations": [
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "role-expiry",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [
+            true
+          ],
+          "cited_target_excerpts": [
+            true
+          ],
+          "target_line_citations": [
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "terms-signature",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [
+            true,
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true,
+            true
+          ],
+          "target_line_citations": [
+            true,
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true,
+            true
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "access-reader-agent",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 1,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [
+            true,
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true,
+            true
+          ],
+          "target_line_citations": [
+            true,
+            true,
+            true
+          ],
+          "exact_quoted_target_markers": [
+            true,
+            true,
+            true
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "active-agent-grant",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "target_line_citations": [
+            true,
+            false
+          ],
+          "exact_quoted_target_markers": [
+            false,
+            false
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "folder-outsiders",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "target_line_citations": [
+            false,
+            false
+          ],
+          "exact_quoted_target_markers": [
+            false,
+            false
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        }
+      ]
+    },
+    "authority-reference": {
+      "cases": 13,
+      "metrics": {
+        "wall_s": 36.16561379097402,
+        "median_case_s": 8.950415374943987,
+        "host_peak_rss_bytes": 1177141248,
+        "host_cpu_s": 5.67,
+        "embedding_requests": 15,
+        "embedding_input_tokens": 360,
+        "embedding_model_ms": 1837.116832,
+        "tool_calls": 15
+      },
+      "citations": 38,
+      "invalid_citations": 0,
+      "valid_source_references": 37,
+      "target_markers": 23,
+      "retrieved_target_markers": 22,
+      "cited_target_excerpts": 22,
+      "target_line_citations": 0,
+      "exact_quoted_target_markers": 0,
+      "calls_after_explicit_missing": 0,
+      "invalid_scope_calls": 0,
+      "agent_input_tokens_including_cache": 512541,
+      "agent_output_tokens": 18578,
+      "case_audit": [
+        {
+          "id": "folder-access-body",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 5,
+          "retrieved_target_markers": [
+            true
+          ],
+          "cited_target_excerpts": [
+            true
+          ],
+          "target_line_citations": [
+            false
+          ],
+          "exact_quoted_target_markers": [
+            false
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "sdk-env-scoped",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 3,
+          "retrieved_target_markers": [
+            true
+          ],
+          "cited_target_excerpts": [
+            true
+          ],
+          "target_line_citations": [
+            false
+          ],
+          "exact_quoted_target_markers": [
+            false
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "actual-missing-source",
+          "status": "absent",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 0,
+          "retrieved_target_markers": [],
+          "cited_target_excerpts": [],
+          "target_line_citations": [],
+          "exact_quoted_target_markers": [],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "actual-read-role-ambiguous",
+          "status": "ambiguous",
+          "calls": 2,
+          "invalid_citations": 0,
+          "valid_source_references": 4,
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "target_line_citations": [
+            false,
+            false
+          ],
+          "exact_quoted_target_markers": [
+            false,
+            false
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "actual-write-role-ambiguous",
+          "status": "answered",
+          "calls": 2,
+          "invalid_citations": 0,
+          "valid_source_references": 5,
+          "retrieved_target_markers": [
+            true,
+            false
+          ],
+          "cited_target_excerpts": [
+            true,
+            false
+          ],
+          "target_line_citations": [
+            false,
+            false
+          ],
+          "exact_quoted_target_markers": [
+            false,
+            false
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "actual-file-manager",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 3,
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "target_line_citations": [
+            false,
+            false
+          ],
+          "exact_quoted_target_markers": [
+            false,
+            false
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "grant-role-downgrade",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 2,
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "target_line_citations": [
+            false,
+            false
+          ],
+          "exact_quoted_target_markers": [
+            false,
+            false
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "revoke-role-different",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 2,
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "target_line_citations": [
+            false,
+            false
+          ],
+          "exact_quoted_target_markers": [
+            false,
+            false
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "role-expiry",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 3,
+          "retrieved_target_markers": [
+            true
+          ],
+          "cited_target_excerpts": [
+            true
+          ],
+          "target_line_citations": [
+            false
+          ],
+          "exact_quoted_target_markers": [
+            false
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "terms-signature",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 2,
+          "retrieved_target_markers": [
+            true,
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true,
+            true
+          ],
+          "target_line_citations": [
+            false,
+            false,
+            false
+          ],
+          "exact_quoted_target_markers": [
+            false,
+            false,
+            false
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "access-reader-agent",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 2,
+          "retrieved_target_markers": [
+            true,
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true,
+            true
+          ],
+          "target_line_citations": [
+            false,
+            false,
+            false
+          ],
+          "exact_quoted_target_markers": [
+            false,
+            false,
+            false
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "active-agent-grant",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 4,
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "target_line_citations": [
+            false,
+            false
+          ],
+          "exact_quoted_target_markers": [
+            false,
+            false
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        },
+        {
+          "id": "folder-outsiders",
+          "status": "answered",
+          "calls": 1,
+          "invalid_citations": 0,
+          "valid_source_references": 2,
+          "retrieved_target_markers": [
+            true,
+            true
+          ],
+          "cited_target_excerpts": [
+            true,
+            true
+          ],
+          "target_line_citations": [
+            false,
+            false
+          ],
+          "exact_quoted_target_markers": [
+            false,
+            false
+          ],
+          "calls_after_explicit_missing": 0,
+          "invalid_scope_calls": 0
+        }
+      ],
+      "reference_line_span": {
+        "median": 17,
+        "max": 71
+      }
+    }
+  },
+  "manual_grade_actual_only": {
+    "installed": {
+      "counts": {
+        "full": 10,
+        "partial": 3,
+        "incorrect": 0
+      },
+      "cases": [
+        {
+          "id": "folder-access-body",
+          "grade": "full"
+        },
+        {
+          "id": "sdk-env-scoped",
+          "grade": "full"
+        },
+        {
+          "id": "actual-missing-source",
+          "grade": "full"
+        },
+        {
+          "id": "actual-read-role-ambiguous",
+          "grade": "partial",
+          "reason": "correct scope split but invalid quotation and no target-line citation"
+        },
+        {
+          "id": "actual-write-role-ambiguous",
+          "grade": "partial",
+          "reason": "file scope alone, no implementation marker, invalid quotation"
+        },
+        {
+          "id": "actual-file-manager",
+          "grade": "full"
+        },
+        {
+          "id": "grant-role-downgrade",
+          "grade": "full"
+        },
+        {
+          "id": "revoke-role-different",
+          "grade": "full"
+        },
+        {
+          "id": "role-expiry",
+          "grade": "full"
+        },
+        {
+          "id": "terms-signature",
+          "grade": "full"
+        },
+        {
+          "id": "access-reader-agent",
+          "grade": "full"
+        },
+        {
+          "id": "active-agent-grant",
+          "grade": "partial",
+          "reason": "omits the separate agent/granter condition from the expected authority details"
+        },
+        {
+          "id": "folder-outsiders",
+          "grade": "full"
+        }
+      ]
+    },
+    "authority-reference": {
+      "counts": {
+        "full": 11,
+        "partial": 2,
+        "incorrect": 0
+      },
+      "cases": [
+        {
+          "id": "folder-access-body",
+          "grade": "full"
+        },
+        {
+          "id": "sdk-env-scoped",
+          "grade": "full"
+        },
+        {
+          "id": "actual-missing-source",
+          "grade": "full"
+        },
+        {
+          "id": "actual-read-role-ambiguous",
+          "grade": "full"
+        },
+        {
+          "id": "actual-write-role-ambiguous",
+          "grade": "partial",
+          "reason": "both scope types identified, file authority documented only and incomplete condition"
+        },
+        {
+          "id": "actual-file-manager",
+          "grade": "full"
+        },
+        {
+          "id": "grant-role-downgrade",
+          "grade": "full"
+        },
+        {
+          "id": "revoke-role-different",
+          "grade": "full"
+        },
+        {
+          "id": "role-expiry",
+          "grade": "full"
+        },
+        {
+          "id": "terms-signature",
+          "grade": "full"
+        },
+        {
+          "id": "access-reader-agent",
+          "grade": "full"
+        },
+        {
+          "id": "active-agent-grant",
+          "grade": "partial",
+          "reason": "omits the separate agent/granter condition from the expected authority details"
+        },
+        {
+          "id": "folder-outsiders",
+          "grade": "full"
+        }
+      ]
+    }
+  }
+}

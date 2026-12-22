@@ -70,6 +70,12 @@ Use this policy in the active agent task context for source-backed code question
 - If relevant evidence covers the wrong operation or lacks the requested implementation, make one focused follow-up on the missing property, action, or symbol. Prefer precise source identifiers and a repository-relative path when known. If a qualified long body is truncated before a necessary return or condition, use at most twice the initial budget (bounded by 16000) for that exact-path lookup. Use the initial budget for smaller lookups. Leave `follow_up_hint` false on a follow-up.
 - A warning that the explicitly requested source is absent is sufficient to abstain. Stop after at most two feature calls. Cite precise snippets and paths, including the qualification or missing implementation where material.
 
+### Authorization and source-range citations (optional)
+
+For authorization questions with an unspecified resource or operation type, identify each plausible type described in the first result. Documentation and schema can name additional operations; executable guards, calls or denials establish implementation behavior. If one or more types lack implementation evidence, use the permitted single follow-up for all incomplete types, with precise operation identifiers and known repository paths. Use up to twice the initial budget, capped at 16000, when two implementations are missing. Set `repo` only, omit `repos` and `all_repos`, and keep `persist: false`.
+
+For source references, cite the exact returned `excerpts[].path` and `excerpts[].lines`. Copy the range as returned. Prefer the actual executable decision excerpt and identify any documented-only claims. If the user asks for a verbatim quotation, use the existing exact quote policy. An explicit missing path ends the lookup; cite its exact warning. This optional source-range mode gave 0 invalid citations out of 38 versus 2 out of 61 for the quotation workflow on 13 actual cases, with 11 versus 10 full answers. It carries the measured agent token and latency costs and does not validate verbatim quotes. See `docs/agent-citation-authority.md`.
+
 The measured workflow is an explicit agent-task policy. MCP server instructions alone were less consistent in the agent comparison. See `docs/agent-followup.md` for the evidence audit and the measured limits.
 
 
