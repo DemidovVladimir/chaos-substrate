@@ -482,6 +482,19 @@ fn file_words(text: &str) -> Vec<String> {
         .collect()
 }
 
+fn named_source(words: &[String], path: &str, explicit: bool) -> bool {
+    if explicit {
+        return true;
+    }
+    Path::new(path)
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .is_some_and(|stem| {
+            let stem = file_words(stem);
+            stem.len() >= 3 && words.windows(stem.len()).any(|window| window == stem)
+        })
+}
+
 /// Give a bounded group of retrieved implementation bodies priority for named
 /// files, including relevant parts of the same large function. File headers
 /// and one-line signature-shaped declarations remain ordinary evidence.
@@ -491,6 +504,7 @@ fn prioritize_named_file_bodies(
     hits: &HashMap<Uuid, Hit>,
     nodes: &HashMap<Uuid, Node>,
     explicit: bool,
+    interface_members: &HashSet<Uuid>,
 ) -> HashSet<Uuid> {
     let words = file_words(question);
     let mut files: HashMap<&str, usize> = HashMap::new();
@@ -502,26 +516,23 @@ fn prioritize_named_file_bodies(
         let Some(node) = hit.chunk.node_id.and_then(|id| nodes.get(&id)) else {
             continue;
         };
+        if interface_members.contains(&node.id) {
+            continue;
+        }
         let body = hit.chunk.body.trim();
         if !matches!(
             node.kind,
             NodeKind::Function | NodeKind::Method | NodeKind::Resolver
         ) || body.is_empty()
-            || (body.lines().count() == 1
+            || (hit.chunk.kind == ChunkKind::Unit
+                && body.lines().count() == 1
                 && body.ends_with(';')
                 && !body.contains('{')
                 && !body.contains("=>"))
         {
             continue;
         }
-        let Some(stem) = Path::new(&hit.path)
-            .file_stem()
-            .and_then(|name| name.to_str())
-        else {
-            continue;
-        };
-        let stem = file_words(stem);
-        if explicit || (stem.len() >= 3 && words.windows(stem.len()).any(|window| window == stem)) {
+        if named_source(&words, &hit.path, explicit) {
             let rank = files.entry(&hit.path).or_default();
             if *rank < FILE_BODIES_PER_FILE {
                 preferred.insert(item.key, *rank);
@@ -562,6 +573,37 @@ fn prioritize_named_file_bodies(
             .unwrap_or(FILE_BODIES_PER_FILE)
     });
     preferred.into_keys().collect()
+}
+
+/// Include the immediately preceding part of an explicitly prioritized
+/// implementation. That source may contain the check guarding the selected
+/// operation. Use already indexed chunks from the same node and file.
+fn preceding_file_parts(
+    preferred: &HashSet<Uuid>,
+    hits: &HashMap<Uuid, Hit>,
+    chunks: &[Chunk],
+) -> HashMap<Uuid, Chunk> {
+    preferred
+        .iter()
+        .filter_map(|key| {
+            let current = &hits.get(key)?.chunk;
+            let start = current.line_start?;
+            if current.kind != ChunkKind::Part || current.node_id.is_none() {
+                return None;
+            }
+            let previous = chunks
+                .iter()
+                .filter(|chunk| {
+                    chunk.kind == ChunkKind::Part
+                        && chunk.node_id == current.node_id
+                        && chunk.file_id == current.file_id
+                        && chunk.line_start.is_some_and(|line| line < start)
+                        && chunk.line_end.is_some_and(|line| line <= start)
+                })
+                .max_by_key(|chunk| (chunk.line_end, chunk.line_start, chunk.id));
+            previous.map(|chunk| (*key, chunk.clone()))
+        })
+        .collect()
 }
 
 async fn retrieve(
@@ -865,15 +907,47 @@ pub async fn feature(
         v.sort();
         v
     };
-    let mut edges: Vec<Edge> = if seed_nodes.is_empty() {
+    let seed_set: HashSet<Uuid> = seed_nodes.iter().copied().collect();
+    let named_nodes: BTreeSet<Uuid> = if anchor_hits.is_empty() {
+        let words = file_words(&question);
+        fused
+            .iter()
+            .filter_map(|candidate| hit_by_chunk.get(&candidate.key))
+            .filter(|hit| {
+                hit.chunk.kind != ChunkKind::FileHead
+                    && named_source(&words, &hit.path, source_scope.is_some())
+            })
+            .filter_map(|hit| hit.chunk.node_id)
+            .collect()
+    } else {
+        BTreeSet::new()
+    };
+    let edge_lookup: Vec<Uuid> = seed_nodes
+        .iter()
+        .copied()
+        .chain(named_nodes.iter().copied())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let mut edges: Vec<Edge> = if edge_lookup.is_empty() {
         Vec::new()
     } else {
         deps.search
-            .edges_for_nodes(repo.id, &seed_nodes)
+            .edges_for_nodes(repo.id, &edge_lookup)
             .await
             .context("edges for nodes")?
     };
-    edges.retain(|e| e.kind != EdgeKind::Contains);
+    let containers: Vec<_> = edges
+        .iter()
+        .filter(|edge| {
+            edge.kind == EdgeKind::Contains && named_nodes.contains(&edge.target_node_id)
+        })
+        .map(|edge| (edge.source_node_id, edge.target_node_id))
+        .collect();
+    edges.retain(|e| {
+        e.kind != EdgeKind::Contains
+            && (seed_set.contains(&e.source_node_id) || seed_set.contains(&e.target_node_id))
+    });
     edges.sort_by(|a, b| {
         (a.kind.as_str(), a.source_node_id, a.target_node_id).cmp(&(
             b.kind.as_str(),
@@ -886,8 +960,8 @@ pub async fn feature(
             && a.source_node_id == b.source_node_id
             && a.target_node_id == b.target_node_id
     });
-    let seed_set: HashSet<Uuid> = seed_nodes.iter().copied().collect();
     let mut node_ids: BTreeSet<Uuid> = seed_set.iter().copied().collect();
+    node_ids.extend(containers.iter().map(|(parent, _)| *parent));
     for e in &edges {
         node_ids.insert(e.source_node_id);
         node_ids.insert(e.target_node_id);
@@ -909,6 +983,27 @@ pub async fn feature(
             .context("nodes by ids")?
     };
     let node_by_id: HashMap<Uuid, Node> = nodes.into_iter().map(|n| (n.id, n)).collect();
+    let interface_members: HashSet<Uuid> = containers
+        .iter()
+        .filter_map(|(parent, member)| {
+            node_by_id
+                .get(parent)
+                .filter(|node| node.kind == NodeKind::Interface)
+                .map(|_| *member)
+        })
+        .collect();
+    let file_bodies = if anchor_hits.is_empty() {
+        prioritize_named_file_bodies(
+            &question,
+            &mut fused,
+            &hit_by_chunk,
+            &node_by_id,
+            source_scope.is_some(),
+            &interface_members,
+        )
+    } else {
+        HashSet::new()
+    };
     let others: Vec<Uuid> = {
         let mut v: Vec<Uuid> = edges
             .iter()
@@ -925,18 +1020,37 @@ pub async fn feature(
         .map(|f| f.key)
         .chain(anchor_chunk_ids.iter().copied())
         .collect();
-    let mut expansion: Vec<Chunk> = if others.is_empty() {
+    let part_nodes = file_bodies
+        .iter()
+        .filter_map(|key| hit_by_chunk.get(key))
+        .filter(|hit| hit.chunk.kind == ChunkKind::Part)
+        .filter_map(|hit| hit.chunk.node_id);
+    let chunk_lookup: Vec<Uuid> = others
+        .iter()
+        .copied()
+        .chain(part_nodes)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let mut expansion: Vec<Chunk> = if chunk_lookup.is_empty() {
         Vec::new()
     } else {
         deps.search
-            .chunks_for_nodes(&others)
+            .chunks_for_nodes(&chunk_lookup)
             .await
             .context("chunks for nodes")?
     };
     if let Some(files) = scoped_files {
         expansion.retain(|chunk| chunk.file_id.is_some_and(|file| files.contains(&file)));
     }
-    expansion.retain(|c| !fused_chunk_ids.contains(&c.id));
+    let preceding = preceding_file_parts(&file_bodies, &hit_by_chunk, &expansion);
+    let preceding_ids: HashSet<Uuid> = preceding.values().map(|chunk| chunk.id).collect();
+    let other_nodes: HashSet<Uuid> = others.iter().copied().collect();
+    expansion.retain(|c| {
+        c.node_id.is_some_and(|node| other_nodes.contains(&node))
+            && !fused_chunk_ids.contains(&c.id)
+            && !preceding_ids.contains(&c.id)
+    });
     expansion.sort_by_key(|a| a.id);
     expansion.dedup_by(|a, b| a.id == b.id);
     // Keep the expansion in edge order (deterministic), capped.
@@ -1041,45 +1155,55 @@ pub async fn feature(
             }
         })
         .collect();
-    let file_bodies = if anchor_hits.is_empty() {
-        prioritize_named_file_bodies(
-            &question,
-            &mut fused,
-            &hit_by_chunk,
-            &node_by_id,
-            source_scope.is_some(),
-        )
-    } else {
-        HashSet::new()
-    };
     if !file_bodies.is_empty() {
         provenance.push(Breadcrumb::new(
             source::CODE_INDEX,
             "file-body",
             format!(
-                "{} named-file implementation chunks prioritized",
-                file_bodies.len()
+                "{} named-file bodies and {} preceding implementation parts prioritized",
+                file_bodies.len(),
+                preceding_ids.len()
             ),
         ));
     }
-    raws.extend(
-        fused
-            .iter()
-            .filter(|f| !anchor_chunk_ids.contains(&f.key))
-            .filter_map(|f| {
-                let h = hit_by_chunk.get(&f.key)?;
-                let mut why: Vec<_> = f.channels.iter().map(|c| c.name()).collect();
-                if file_bodies.contains(&f.key) {
-                    why.insert(0, "file");
-                }
-                Some(Raw {
-                    chunk: h.chunk.clone(),
+    let mut emitted = anchor_chunk_ids.clone();
+    for f in &fused {
+        let Some(h) = hit_by_chunk.get(&f.key) else {
+            continue;
+        };
+        if emitted.insert(f.key) {
+            let mut why: Vec<_> = f.channels.iter().map(|c| c.name()).collect();
+            if file_bodies.contains(&f.key) {
+                why.insert(0, "file");
+            }
+            raws.push(Raw {
+                chunk: h.chunk.clone(),
+                path: Some(h.path.clone()),
+                score: f.score,
+                why,
+            });
+        }
+        if let Some(previous) = preceding.get(&f.key) {
+            if emitted.insert(previous.id) {
+                let mut why = vec!["file"];
+                let score = if let Some(ranked) =
+                    fused.iter().find(|candidate| candidate.key == previous.id)
+                {
+                    why.extend(ranked.channels.iter().map(|c| c.name()));
+                    ranked.score
+                } else {
+                    why.push("graph");
+                    graph_score
+                };
+                raws.push(Raw {
+                    chunk: previous.clone(),
                     path: Some(h.path.clone()),
-                    score: f.score,
+                    score,
                     why,
-                })
-            }),
-    );
+                });
+            }
+        }
+    }
     for c in expansion {
         let path = c.file_id.and_then(|f| path_by_file.get(&f).cloned());
         raws.push(Raw {
@@ -1264,7 +1388,7 @@ pub async fn feature(
         format!(
             "\nfile-body:{}",
             raws.iter()
-                .filter(|r| file_bodies.contains(&r.chunk.id))
+                .filter(|r| file_bodies.contains(&r.chunk.id) || preceding_ids.contains(&r.chunk.id))
                 .map(|r| r.chunk.content_hash.as_str())
                 .collect::<Vec<_>>()
                 .join("\n")
@@ -1682,6 +1806,7 @@ mod tests {
             &hits,
             &nodes,
             false,
+            &HashSet::new(),
         );
         assert_eq!(
             fused.iter().map(|f| f.key).collect::<Vec<_>>(),
