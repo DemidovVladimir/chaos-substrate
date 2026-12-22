@@ -81,6 +81,7 @@ struct Audit {
     retrieved_target_markers: Vec<bool>,
     cited_target_excerpts: Vec<bool>,
     exact_quoted_target_markers: Vec<bool>,
+    target_line_citations: Vec<bool>,
     valid_absence_warning_citations: usize,
     calls_after_explicit_missing: usize,
     calls_after_complete_first: usize,
@@ -173,6 +174,7 @@ fn audit(case: &Case, trace: &Trace) -> Audit {
                     .any(|e| present(t, e) && citations.iter().any(|c| supports(c, e)))
             })
             .collect(),
+        target_line_citations: vec![false; case.targets.len()],
         exact_quoted_target_markers: case
             .targets
             .iter()
@@ -260,5 +262,32 @@ mod tests {
         assert_eq!(result.first_target_markers, vec![false]);
         assert_eq!(result.cited_target_excerpts, vec![true]);
         assert_eq!(result.invalid_citations, 0);
+    }
+    #[test]
+    fn target_line_citation_distinguishes_a_short_guard_quote_from_a_header() {
+        let mut trace = Trace {
+            id: "q".into(), dataset: "synthetic".into(),
+            calls: vec![call("What is the limit?", json!([{"path":"src/a.rs","code":"// doc: The limit is configurable.\nlet limit = 7;\nreturn limit;"}]), json!([]))],
+            answer: Some(serde_json::from_value(json!({"status":"answered","citations":[{"path":"src/a.rs","quote":"The limit is configurable."}]})).unwrap()),
+        };
+        let result = audit(&case("supported"), &trace);
+        assert_eq!(result.cited_target_excerpts, vec![true]);
+        assert_eq!(result.target_line_citations, vec![false]);
+        trace.answer.as_mut().unwrap().citations[0].quote = "= 7;".into();
+        let result = audit(&case("supported"), &trace);
+        assert_eq!(result.exact_quoted_target_markers, vec![false]);
+        assert_eq!(result.target_line_citations, vec![true]);
+    }
+
+    #[test]
+    fn only_an_explicit_missing_source_warning_supports_an_absence_citation() {
+        let trace = Trace {
+            id: "q".into(), dataset: "synthetic".into(),
+            calls: vec![call("What is the limit?", json!([]), json!(["Source follow-up: src/a.rs has more evidence."]))],
+            answer: Some(serde_json::from_value(json!({"status":"absent","citations":[{"path":"src/a.rs","quote":"has more evidence"}]})).unwrap()),
+        };
+        let result = audit(&case("missing"), &trace);
+        assert_eq!(result.valid_absence_warning_citations, 0);
+        assert_eq!(result.invalid_citations, 1);
     }
 }
