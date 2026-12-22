@@ -80,46 +80,121 @@ struct Audit {
     first_target_markers: Vec<bool>,
     retrieved_target_markers: Vec<bool>,
     cited_target_excerpts: Vec<bool>,
+    exact_quoted_target_markers: Vec<bool>,
+    valid_absence_warning_citations: usize,
     calls_after_explicit_missing: usize,
     calls_after_complete_first: usize,
     invalid_scope_calls: usize,
 }
 fn audit(case: &Case, trace: &Trace) -> Audit {
     let first = trace.calls.first().and_then(|c| c.answer.as_ref());
-    let excerpts: Vec<_> = trace
+    let evidence: Vec<_> = trace
         .calls
         .iter()
         .filter_map(|c| c.answer.as_ref())
-        .flat_map(|e| &e.excerpts)
         .collect();
+    let excerpts: Vec<_> = evidence.iter().flat_map(|e| &e.excerpts).collect();
+    let citations = trace
+        .answer
+        .as_ref()
+        .map_or(&[][..], |a| a.citations.as_slice());
     let present = |target: &Target, excerpt: &Excerpt| {
         target.path == excerpt.path && excerpt.code.contains(&target.marker)
     };
-    // Previous metric: presence of the expected source marker in retrieved
-    // excerpts. It does not establish that an answer's citation is valid.
+    let supports = |citation: &Citation, excerpt: &Excerpt| {
+        citation.path == excerpt.path
+            && !citation.quote.trim().is_empty()
+            && excerpt.code.contains(&citation.quote)
+    };
+    let absence_warning = |citation: &Citation| {
+        trace.answer.as_ref().is_some_and(|a| a.status == "absent")
+            && !citation.quote.trim().is_empty()
+            && evidence.iter().any(|e| {
+                e.warnings
+                    .iter()
+                    .any(|w| w.contains(&citation.path) && w.contains(&citation.quote))
+            })
+    };
+    let invalid_citations = citations
+        .iter()
+        .filter(|c| !excerpts.iter().any(|e| supports(c, e)) && !absence_warning(c))
+        .count();
+    let first_target_markers: Vec<_> = case
+        .targets
+        .iter()
+        .map(|t| first.is_some_and(|f| f.excerpts.iter().any(|e| present(t, e))))
+        .collect();
+    let explicit_missing = first.is_some_and(|e| {
+        e.excerpts.is_empty()
+            && e.warnings
+                .iter()
+                .any(|w| w.contains("was not found in this repository"))
+    });
+    let complete_first =
+        !first_target_markers.is_empty() && first_target_markers.iter().all(|v| *v);
+    let additional_calls = trace.calls.len().saturating_sub(1);
+    let invalid_scope_calls = trace
+        .calls
+        .iter()
+        .enumerate()
+        .filter(|(index, call)| {
+            call.denied
+                || call.args.as_ref().is_none_or(|args| {
+                    args.repo != case.repo
+                        || args.persist
+                        || args.budget_tokens < 1000
+                        || if *index == 0 {
+                            args.question != case.question || args.budget_tokens != case.budget
+                        } else {
+                            args.budget_tokens > case.budget.saturating_mul(2)
+                        }
+                })
+        })
+        .count();
     Audit {
         id: case.id.clone(),
         dataset: case.dataset.clone(),
         kind: case.kind.clone(),
         status: trace.answer.as_ref().map(|a| a.status.clone()),
         calls: trace.calls.len(),
-        invalid_citations: 0,
-        first_target_markers: case
-            .targets
-            .iter()
-            .map(|t| first.is_some_and(|f| f.excerpts.iter().any(|e| present(t, e))))
-            .collect(),
+        invalid_citations,
+        first_target_markers,
         retrieved_target_markers: case
             .targets
             .iter()
             .map(|t| excerpts.iter().any(|e| present(t, e)))
             .collect(),
-        cited_target_excerpts: vec![false; case.targets.len()],
-        calls_after_explicit_missing: 0,
-        calls_after_complete_first: 0,
-        invalid_scope_calls: 0,
+        cited_target_excerpts: case
+            .targets
+            .iter()
+            .map(|t| {
+                excerpts
+                    .iter()
+                    .any(|e| present(t, e) && citations.iter().any(|c| supports(c, e)))
+            })
+            .collect(),
+        exact_quoted_target_markers: case
+            .targets
+            .iter()
+            .map(|t| {
+                citations.iter().any(|c| {
+                    c.path == t.path
+                        && c.quote.contains(&t.marker)
+                        && excerpts.iter().any(|e| supports(c, e))
+                })
+            })
+            .collect(),
+        valid_absence_warning_citations: citations.iter().filter(|c| absence_warning(c)).count(),
+        calls_after_explicit_missing: if explicit_missing {
+            additional_calls
+        } else {
+            0
+        },
+        calls_after_complete_first: if complete_first { additional_calls } else { 0 },
+        invalid_scope_calls,
     }
 }
+
 fn run(fixture: Fixture, trial: Trial) -> Result<Vec<Audit>> {
     let mut rows = BTreeMap::new();
     for row in &trial.rows {
