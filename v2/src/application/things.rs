@@ -2,8 +2,8 @@
 //! with names, how each is linked and all facts about it.
 
 use super::Kb;
-use crate::domain::fact::{Fact, Row};
-use crate::domain::graph::{self, Thing, Things};
+use crate::domain::fact::Row;
+use crate::domain::graph::{self, Thing};
 use anyhow::Result;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -48,7 +48,7 @@ impl Kb<'_> {
     /// Every thing, by kind.
     pub fn names(&self) -> Result<NamesReport> {
         let mut things: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for thing in Things::of(&self.facts.all()?).iter() {
+        for thing in self.facts.known_things()?.iter() {
             let names = things.entry(thing.kind.to_string()).or_default();
             names.push(thing.name.clone());
         }
@@ -57,13 +57,9 @@ impl Kb<'_> {
 
     /// The things called `names`, with their links and facts.
     pub fn things(&self, names: &[String]) -> Result<ThingsReport> {
-        let all = self.facts.all()?;
-        let known = Things::of(&all);
-        let spelled = |raw| {
-            let (_, name) = graph::split(raw);
-            known.get(name).map_or(name, |thing| &thing.name)
-        };
-        let names: Vec<&str> = names.iter().map(|raw| spelled(raw)).collect();
+        let scope = self.facts.thing_scope(names, FACTS)?;
+        let known = &scope.known;
+        let names: Vec<&str> = names.iter().map(|raw| known.spelled(raw)).collect();
         let keys: Vec<String> = names.iter().map(|name| graph::key(name)).collect();
         let (mut things, mut unknown) = (Vec::new(), Vec::new());
         for (name, key) in names.iter().zip(&keys) {
@@ -74,22 +70,18 @@ impl Kb<'_> {
                 });
                 continue;
             };
-            let links = all.iter().flat_map(|f| &f.links);
+            let links = scope.links.iter();
             let links = links.filter(|l| l.touches(key)).map(ToString::to_string);
             things.push(ThingRow {
                 thing: thing.clone(),
                 links: links.collect(),
             });
         }
-        let about = |f: &Fact| f.about.iter().any(|t| keys.contains(&t.key()));
-        let names_one = |f: &Fact| names.iter().any(|name| graph::is_named_in(name, &f.text));
-        let (mut facts, rest): (Vec<Fact>, Vec<Fact>) = all.into_iter().partition(about);
-        facts.extend(rest.into_iter().filter(names_one));
-        let left_out = facts.len().checked_sub(FACTS).filter(|n| *n > 0);
+        let left_out = scope.total.checked_sub(FACTS).filter(|n| *n > 0);
         Ok(ThingsReport {
             things,
             unknown,
-            facts: facts.into_iter().take(FACTS).map(Row::from).collect(),
+            facts: scope.facts,
             left_out,
         })
     }
@@ -99,6 +91,7 @@ impl Kb<'_> {
 mod tests {
     use super::super::testing::{Memory, fact, tagged};
     use super::*;
+    use crate::domain::fact::Fact;
     use serde_json::json;
 
     fn bank() -> Memory {

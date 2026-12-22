@@ -116,6 +116,16 @@ impl Link {
 #[derive(Debug, Default, Clone)]
 pub struct Things(BTreeMap<String, Thing>);
 
+impl FromIterator<Thing> for Things {
+    fn from_iter<T: IntoIterator<Item = Thing>>(iter: T) -> Self {
+        let mut things = Self::default();
+        for thing in iter {
+            things.0.entry(thing.key()).or_insert(thing);
+        }
+        things
+    }
+}
+
 impl Things {
     pub fn of(facts: &[Fact]) -> Things {
         let mut things = Things::default();
@@ -132,6 +142,12 @@ impl Things {
 
     pub fn get(&self, name: &str) -> Option<&Thing> {
         self.0.get(&key(name))
+    }
+
+    /// The stored spelling of a requested name, or its untyped spelling.
+    pub fn spelled<'a>(&'a self, raw: &'a str) -> &'a str {
+        let (_, name) = split(raw);
+        self.get(name).map_or(name, |thing| thing.name.as_str())
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &Thing> {

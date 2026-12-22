@@ -26,19 +26,13 @@ pub trait Facts {
         Ok(Things::of(&self.all()?))
     }
 
-    /// All names for canonical spelling and near-name suggestions, links touching
+    /// Canonical names and any needed near-name suggestions, links touching
     /// the requested things, and the first `limit` matching rows. Match explicit
     /// ABOUT facts first, then text-only mentions, with one consistent snapshot.
     fn thing_scope(&self, names: &[String], limit: usize) -> Result<ThingScope> {
         let all = self.all()?;
         let known = Things::of(&all);
-        let names: Vec<&str> = names
-            .iter()
-            .map(|raw| {
-                let (_, name) = graph::split(raw);
-                known.get(name).map_or(name, |thing| thing.name.as_str())
-            })
-            .collect();
+        let names: Vec<&str> = names.iter().map(|raw| known.spelled(raw)).collect();
         let keys: Vec<String> = names.iter().map(|name| graph::key(name)).collect();
         let links = all
             .iter()
