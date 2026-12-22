@@ -2226,6 +2226,11 @@ mod tests {
                     }
                 })
                 .collect();
+            // Semantic chunk boundaries can end in indentation on the next
+            // source line. The stored line range excludes that whitespace.
+            if index == 2 {
+                part.body.push_str("    ");
+            }
             parts.push(hit(part, 0.90 - index as f32 * 0.02));
         }
         let script = Script {
