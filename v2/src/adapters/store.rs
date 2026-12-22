@@ -24,7 +24,7 @@ use crate::domain::fact::{Fact, Moment, Past, Row};
 use crate::domain::graph::{self, Link, Thing, Things};
 use crate::domain::ontology::{Kind, Relation};
 use crate::domain::topic::Topic;
-use crate::ports::{Edit, Facts, Lookup, Saved};
+use crate::ports::{Edit, Facts, Lookup, Saved, ThingScope};
 use anyhow::{Context, Result, bail, ensure};
 use relate::{Connection, Database, OpenMode, OpenOptions, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -185,6 +185,18 @@ impl Store {
 impl Facts for Store {
     fn all(&self) -> Result<Vec<Fact>> {
         Ok(self.read(all)?.unwrap_or_default())
+    }
+
+    fn topic_rows(&self, _topics: &[Topic]) -> Result<Vec<Row>> {
+        Ok(Vec::new())
+    }
+
+    fn known_things(&self) -> Result<Things> {
+        Ok(Things::default())
+    }
+
+    fn thing_scope(&self, _names: &[String], _limit: usize) -> Result<ThingScope> {
+        Ok(ThingScope::default())
     }
 
     fn lookup(&self, print: &str, terms: &[String], limit: usize) -> Result<Lookup> {
@@ -525,6 +537,136 @@ mod tests {
         ];
         assert_eq!(put(&store, facts), Saved::default());
         (dir, store)
+    }
+
+    #[test]
+    fn scoped_topic_rows_keep_hierarchy_history_and_sort_order() {
+        let (dir, store) = sample();
+        put(
+            &store,
+            vec![
+                fact_of("Carpet", "A different topic.", ""),
+                fact_of("Home/Garden", "The garden is green.", ""),
+                fact_of("Café > Menu", "Cafe menu.", ""),
+            ],
+        );
+        let topics = [
+            "car",
+            "HOME",
+            "здоровье",
+            "Home/Garden",
+            "CAFE\u{301}",
+            "missing",
+        ]
+        .map(|t| Topic::parse(t).unwrap());
+        let all = store.all().unwrap();
+        let expected = all
+            .into_iter()
+            .filter(|f| topics.iter().any(|t| f.topic.is_in(t)))
+            .map(Row::from)
+            .collect::<Vec<_>>();
+        let before = fs::read(Store::file(dir.path())).unwrap();
+        assert_eq!(store.topic_rows(&topics).unwrap(), expected);
+        assert!(
+            store
+                .topic_rows(&[Topic::parse("missing").unwrap()])
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(fs::read(Store::file(dir.path())).unwrap(), before);
+    }
+
+    #[test]
+    fn scoped_things_keep_canonical_names_links_text_mentions_and_exact_omission() {
+        let (dir, store) = sample();
+        let mut gym = tagged(
+            &store,
+            "Gym is paid from Nordbank.",
+            "Agreement: Gym; Account: Nordbank",
+            "Gym PAID_FROM Nordbank",
+        );
+        gym.replaced.push(Past {
+            text: "Gym was paid in cash.".into(),
+            until: Some(Moment(1)),
+        });
+        let mut facts = vec![
+            gym,
+            tagged(&store, "I write it daily.", "Service: Go", ""),
+            fact_of("A", "Go is fast.", ""),
+            fact_of("B", "I go home.", ""),
+            fact_of("Archive", "Nordbank’s card was blue.", ""),
+            fact_of("Misc", "The unknown thing oil is here.", ""),
+        ];
+        facts.extend((0..53).map(|n| {
+            tagged(
+                &store,
+                &format!("Nordbank transaction {n}."),
+                "Account: Nordbank",
+                "",
+            )
+        }));
+        put(&store, facts);
+        let before = fs::read(Store::file(dir.path())).unwrap();
+        let all = store.all().unwrap();
+        let known = Things::of(&all);
+        let expected_names = known.iter().map(ToString::to_string).collect::<Vec<_>>();
+        assert_eq!(
+            store
+                .known_things()
+                .unwrap()
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>(),
+            expected_names
+        );
+        for names in [
+            vec!["nordbank", "Agreement: Gym"],
+            vec!["go", "oil", "Nordbnk"],
+            vec!["nordbank", "nordbank"],
+        ] {
+            let names = names.into_iter().map(str::to_owned).collect::<Vec<_>>();
+            let canonical: Vec<_> = names
+                .iter()
+                .map(|raw| {
+                    let (_, name) = graph::split(raw);
+                    known.get(name).map_or(name, |t| t.name.as_str())
+                })
+                .collect();
+            let keys: Vec<_> = canonical.iter().map(|n| graph::key(n)).collect();
+            let (mut expected, rest): (Vec<_>, Vec<_>) = all
+                .clone()
+                .into_iter()
+                .partition(|f| f.about.iter().any(|t| keys.contains(&t.key())));
+            expected.extend(
+                rest.into_iter()
+                    .filter(|f| canonical.iter().any(|n| graph::is_named_in(n, &f.text))),
+            );
+            let scope = store.thing_scope(&names, 50).unwrap();
+            assert_eq!(scope.total, expected.len());
+            assert_eq!(
+                scope.facts,
+                expected
+                    .into_iter()
+                    .take(50)
+                    .map(Row::from)
+                    .collect::<Vec<_>>()
+            );
+            let expected_links: std::collections::BTreeSet<_> = all
+                .iter()
+                .flat_map(|f| &f.links)
+                .filter(|l| keys.iter().any(|k| l.touches(k)))
+                .map(ToString::to_string)
+                .collect();
+            assert_eq!(
+                scope
+                    .links
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<std::collections::BTreeSet<_>>(),
+                expected_links
+            );
+        }
+        assert_eq!(fs::read(Store::file(dir.path())).unwrap(), before);
     }
 
     #[test]
