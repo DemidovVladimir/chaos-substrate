@@ -58,6 +58,7 @@ struct Evidence {
 struct Excerpt {
     path: String,
     code: String,
+    lines: Option<[usize; 2]>,
 }
 #[derive(Debug, Deserialize)]
 struct Answer {
@@ -68,6 +69,7 @@ struct Answer {
 struct Citation {
     path: String,
     quote: String,
+    lines: Option<[usize; 2]>,
 }
 #[derive(Debug, Serialize)]
 struct Audit {
@@ -77,6 +79,7 @@ struct Audit {
     status: Option<String>,
     calls: usize,
     invalid_citations: usize,
+    valid_source_references: usize,
     first_target_markers: Vec<bool>,
     retrieved_target_markers: Vec<bool>,
     cited_target_excerpts: Vec<bool>,
@@ -207,6 +210,7 @@ fn audit(case: &Case, trace: &Trace) -> Audit {
         status: trace.answer.as_ref().map(|a| a.status.clone()),
         calls: trace.calls.len(),
         invalid_citations,
+        valid_source_references: 0,
         first_target_markers,
         retrieved_target_markers: case
             .targets
@@ -357,10 +361,12 @@ mod tests {
         let citation = Citation {
             path: "src/a.rs".into(),
             quote: "limit = 7".into(),
+            lines: None,
         };
         let excerpt = Excerpt {
             path: "src/a.rs".into(),
             code: "// file: src/a.rs (rust) L1-4\n// doc: limit = 7\nfn unrelated() {}".into(),
+            lines: None,
         };
         assert!(!cites_target_line(&target, &citation, &excerpt));
     }
@@ -377,5 +383,23 @@ mod tests {
             audit(&case("missing"), &trace).valid_absence_warning_citations,
             1
         );
+    }
+    #[test]
+    fn exact_returned_ranges_are_valid_references_and_do_not_claim_quote_precision() {
+        let mut trace = Trace {
+            id: "q".into(), dataset: "synthetic".into(),
+            calls: vec![call("What is the limit?", json!([{"path":"src/a.rs","code":"let limit = 7;","lines":[10,10]}]), json!([]))],
+            answer: Some(serde_json::from_value(json!({"status":"answered","citations":[{"path":"src/a.rs","lines":[10,10],"quote":""}]})).unwrap()),
+        };
+        let result = audit(&case("supported"), &trace);
+        assert_eq!(result.invalid_citations, 0);
+        assert_eq!(result.valid_source_references, 1);
+        assert_eq!(result.cited_target_excerpts, vec![true]);
+        assert_eq!(result.target_line_citations, vec![false]);
+        assert_eq!(result.exact_quoted_target_markers, vec![false]);
+        let citation = &mut trace.answer.as_mut().unwrap().citations[0];
+        citation.lines = Some([10, 11]);
+        citation.quote = "limit = 7".into();
+        assert_eq!(audit(&case("supported"), &trace).invalid_citations, 1);
     }
 }
