@@ -150,14 +150,28 @@ fn audit(case: &Case, trace: &Trace) -> Audit {
     let present = |target: &Target, excerpt: &Excerpt| {
         target.path == excerpt.path && excerpt.code.contains(&target.marker)
     };
-    let supports = |citation: &Citation, excerpt: &Excerpt| {
+    let matches_range = |citation: &Citation, excerpt: &Excerpt| {
         citation.path == excerpt.path
-            && !citation.quote.trim().is_empty()
-            && excerpt.code.contains(&citation.quote)
+            && citation
+                .lines
+                .is_some_and(|[start, end]| start > 0 && start <= end)
+            && citation.lines == excerpt.lines
+    };
+    let supports = |citation: &Citation, excerpt: &Excerpt| {
+        if citation.path != excerpt.path
+            || (citation.lines.is_some() && !matches_range(citation, excerpt))
+        {
+            return false;
+        }
+        if citation.quote.trim().is_empty() {
+            return matches_range(citation, excerpt);
+        }
+        excerpt.code.contains(&citation.quote)
     };
     let absence_warning = |citation: &Citation| {
         trace.answer.as_ref().is_some_and(|a| a.status == "absent")
             && !citation.quote.trim().is_empty()
+            && citation.lines.is_none_or(|lines| lines == [0, 0])
             && evidence.iter().any(|e| {
                 e.warnings.iter().any(|w| {
                     w.starts_with(&format!(
@@ -210,7 +224,10 @@ fn audit(case: &Case, trace: &Trace) -> Audit {
         status: trace.answer.as_ref().map(|a| a.status.clone()),
         calls: trace.calls.len(),
         invalid_citations,
-        valid_source_references: 0,
+        valid_source_references: citations
+            .iter()
+            .filter(|c| c.quote.trim().is_empty() && excerpts.iter().any(|e| matches_range(c, e)))
+            .count(),
         first_target_markers,
         retrieved_target_markers: case
             .targets
@@ -231,9 +248,9 @@ fn audit(case: &Case, trace: &Trace) -> Audit {
             .iter()
             .map(|target| {
                 citations.iter().any(|citation| {
-                    excerpts
-                        .iter()
-                        .any(|excerpt| cites_target_line(target, citation, excerpt))
+                    excerpts.iter().any(|excerpt| {
+                        supports(citation, excerpt) && cites_target_line(target, citation, excerpt)
+                    })
                 })
             })
             .collect(),
@@ -400,6 +417,8 @@ mod tests {
         let citation = &mut trace.answer.as_mut().unwrap().citations[0];
         citation.lines = Some([10, 11]);
         citation.quote = "limit = 7".into();
-        assert_eq!(audit(&case("supported"), &trace).invalid_citations, 1);
+        let result = audit(&case("supported"), &trace);
+        assert_eq!(result.invalid_citations, 1);
+        assert_eq!(result.target_line_citations, vec![false]);
     }
 }
