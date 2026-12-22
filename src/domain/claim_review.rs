@@ -27,6 +27,11 @@ pub enum ClaimError {
     MissingReviewer,
     InvalidTarget,
     CaptureReviewRequired,
+    FieldEvidenceMismatch,
+    SubjectMismatch,
+    UnusedEvidence,
+    DuplicateField,
+    InvalidProposal,
 }
 
 // Remove literal Markdown bold markers while retaining original byte offsets.
@@ -101,6 +106,42 @@ pub struct ClaimProposal {
     pub evidence: Vec<Quote>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClaimField {
+    pub text: String,
+    pub evidence_index: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StructuredFact {
+    pub subject: ClaimField,
+    pub property: ClaimField,
+    pub value: ClaimField,
+    pub qualifiers: Vec<ClaimField>,
+}
+
+impl StructuredFact {
+    fn fields(&self) -> impl Iterator<Item = &ClaimField> {
+        [&self.subject, &self.property, &self.value]
+            .into_iter()
+            .chain(&self.qualifiers)
+    }
+
+    fn render(&self) -> String {
+        self.fields()
+            .map(|field| field.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" — ")
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StructuredProposal {
+    pub fact: Option<StructuredFact>,
+    pub evidence: Vec<Quote>,
+    pub required_subject: Option<String>,
+}
+
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct SourceSpan {
     pub block: String,
@@ -121,6 +162,23 @@ struct VerifiedCandidate {
     evidence: Vec<SourceSpan>,
     #[serde(skip_serializing_if = "Option::is_none")]
     target: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    structure: Option<VerifiedStructure>,
+}
+
+#[derive(Debug, Serialize)]
+struct FieldSpan {
+    evidence_index: usize,
+    start_byte: usize,
+    end_byte: usize,
+}
+
+#[derive(Debug, Serialize)]
+struct VerifiedStructure {
+    required_subject: Option<String>,
+    fact: Option<StructuredFact>,
+    // Ordered as subject, property, value, then qualifiers.
+    spans: Vec<FieldSpan>,
 }
 
 #[derive(Debug, Serialize)]
@@ -216,13 +274,19 @@ fn prepare(
         claim: proposal.claim.clone(),
         evidence,
         target,
+        structure: None,
     };
-    let candidate_sha256 =
-        sha256_hex(&serde_json::to_string(&candidate).map_err(|_| ClaimError::InvalidSource)?);
+    let candidate_sha256 = candidate_digest(&candidate)?;
     Ok(PreparedClaim {
         candidate_sha256,
         candidate,
     })
+}
+
+fn candidate_digest(candidate: &VerifiedCandidate) -> Result<String, ClaimError> {
+    Ok(sha256_hex(
+        &serde_json::to_string(candidate).map_err(|_| ClaimError::InvalidSource)?,
+    ))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -276,6 +340,76 @@ pub fn prepare_capture(
         return Err(ClaimError::InvalidTarget);
     }
     prepare(source, proposal, Some(target.to_owned()))
+}
+
+/// Build the displayed claim from exact, field-specific source substrings.
+/// The optional subject is supplied by the caller and must match exactly.
+/// The original evidence bytes, field mapping and target all bind the review.
+pub fn prepare_structured_capture(
+    source: &ClaimSource,
+    proposal: &StructuredProposal,
+    target: &str,
+) -> Result<PreparedClaim, ClaimError> {
+    if proposal
+        .required_subject
+        .as_ref()
+        .is_some_and(|subject| subject.trim().is_empty())
+    {
+        return Err(ClaimError::InvalidTarget);
+    }
+    let mut prepared = prepare_capture(
+        source,
+        &ClaimProposal {
+            claim: proposal.fact.as_ref().map(StructuredFact::render),
+            evidence: proposal.evidence.clone(),
+        },
+        target,
+    )?;
+    let mut spans = Vec::new();
+    let mut used_quotes = BTreeSet::new();
+    let mut used_fields = BTreeSet::new();
+    if let Some(fact) = &proposal.fact {
+        if proposal
+            .required_subject
+            .as_ref()
+            .is_some_and(|required| required != &fact.subject.text)
+        {
+            return Err(ClaimError::SubjectMismatch);
+        }
+        for field in fact.fields() {
+            let evidence = prepared
+                .candidate
+                .evidence
+                .get(field.evidence_index)
+                .ok_or(ClaimError::FieldEvidenceMismatch)?;
+            if field.text.trim() != field.text {
+                return Err(ClaimError::FieldEvidenceMismatch);
+            }
+            let start = unique_match(&evidence.quote, &field.text)
+                .map_err(|_| ClaimError::FieldEvidenceMismatch)?
+                .ok_or(ClaimError::FieldEvidenceMismatch)?;
+            let end = start + field.text.len();
+            if !used_fields.insert(field.text.as_str()) {
+                return Err(ClaimError::DuplicateField);
+            }
+            used_quotes.insert(field.evidence_index);
+            spans.push(FieldSpan {
+                evidence_index: field.evidence_index,
+                start_byte: evidence.start_byte + start,
+                end_byte: evidence.start_byte + end,
+            });
+        }
+    }
+    if used_quotes.len() != prepared.candidate.evidence.len() {
+        return Err(ClaimError::UnusedEvidence);
+    }
+    prepared.candidate.structure = Some(VerifiedStructure {
+        required_subject: proposal.required_subject.clone(),
+        fact: proposal.fact.clone(),
+        spans,
+    });
+    prepared.candidate_sha256 = candidate_digest(&prepared.candidate)?;
+    Ok(prepared)
 }
 
 /// Evaluate one explicitly chosen capture assessment for human review. The
@@ -740,6 +874,140 @@ mod tests {
         assert_eq!(
             review_capture_only(&prepared, &capture),
             Ok(Disposition::Rejected)
+        );
+    }
+
+    fn structured_proposal() -> StructuredProposal {
+        let field = |text: &str| ClaimField {
+            text: text.into(),
+            evidence_index: 0,
+        };
+        StructuredProposal {
+            fact: Some(StructuredFact {
+                subject: field("Cedar"),
+                property: field("limit"),
+                value: field("20 items"),
+                qualifiers: vec![field("Approved")],
+            }),
+            evidence: vec![Quote {
+                block: "L1.1".into(),
+                quote: "Approved **Cedar** limit: 20 items.".into(),
+            }],
+            required_subject: Some("Cedar".into()),
+        }
+    }
+
+    #[test]
+    fn structured_fields_require_their_own_cited_evidence() {
+        let doc = source();
+        let mut proposal = structured_proposal();
+        assert!(prepare_structured_capture(&doc, &proposal, "Cedar approved limit").is_ok());
+        proposal.fact.as_mut().unwrap().value.text = "50 items".into();
+        assert_eq!(
+            prepare_structured_capture(&doc, &proposal, "Cedar approved limit").unwrap_err(),
+            ClaimError::FieldEvidenceMismatch
+        );
+        proposal = structured_proposal();
+        proposal.fact.as_mut().unwrap().value.evidence_index = 9;
+        assert_eq!(
+            prepare_structured_capture(&doc, &proposal, "Cedar approved limit").unwrap_err(),
+            ClaimError::FieldEvidenceMismatch
+        );
+    }
+
+    #[test]
+    fn structured_subject_is_bound_to_the_requested_entity_and_all_evidence_is_used() {
+        let doc = source();
+        let mut proposal = structured_proposal();
+        proposal.fact.as_mut().unwrap().subject.text = "Approved".into();
+        assert_eq!(
+            prepare_structured_capture(&doc, &proposal, "Cedar approved limit").unwrap_err(),
+            ClaimError::SubjectMismatch
+        );
+        proposal = structured_proposal();
+        proposal.evidence.push(Quote {
+            block: "L2.1".into(),
+            quote: "Earlier draft: 50 items.".into(),
+        });
+        assert_eq!(
+            prepare_structured_capture(&doc, &proposal, "Cedar approved limit").unwrap_err(),
+            ClaimError::UnusedEvidence
+        );
+    }
+
+    #[test]
+    fn structured_target_and_field_assignment_are_part_of_review_identity() {
+        let doc = source();
+        let mut proposal = structured_proposal();
+        let a = prepare_structured_capture(&doc, &proposal, "Cedar approved limit").unwrap();
+        proposal.required_subject = None;
+        let b = prepare_structured_capture(&doc, &proposal, "Cedar approved limit").unwrap();
+        assert_ne!(a.candidate_sha256(), b.candidate_sha256());
+        let mut blank = StructuredProposal {
+            fact: None,
+            evidence: vec![],
+            required_subject: Some("Cedar".into()),
+        };
+        let a = prepare_structured_capture(&doc, &blank, "Approved current value").unwrap();
+        blank.required_subject = Some("Oak".into());
+        let b = prepare_structured_capture(&doc, &blank, "Approved current value").unwrap();
+        assert_ne!(a.candidate_sha256(), b.candidate_sha256());
+    }
+
+    #[test]
+    fn structured_spans_preserve_exact_field_bytes_and_reject_duplicate_fields() {
+        let doc = source();
+        let mut proposal = structured_proposal();
+        let prepared = prepare_structured_capture(&doc, &proposal, "Cedar approved limit").unwrap();
+        let structure = prepared.candidate.structure.as_ref().unwrap();
+        for (field, span) in proposal
+            .fact
+            .as_ref()
+            .unwrap()
+            .fields()
+            .zip(&structure.spans)
+        {
+            assert_eq!(
+                &doc.blocks[0].text[span.start_byte..span.end_byte],
+                field.text
+            );
+        }
+        proposal.fact.as_mut().unwrap().property.text = "Cedar limit".into();
+        assert_eq!(
+            prepare_structured_capture(&doc, &proposal, "Cedar approved limit").unwrap_err(),
+            ClaimError::FieldEvidenceMismatch
+        );
+        proposal = structured_proposal();
+        proposal.fact.as_mut().unwrap().property.text = "Cedar".into();
+        assert_eq!(
+            prepare_structured_capture(&doc, &proposal, "Cedar approved limit").unwrap_err(),
+            ClaimError::DuplicateField
+        );
+    }
+
+    #[test]
+    fn assigning_the_same_fields_to_different_source_spans_requires_a_new_review() {
+        let mut doc = source();
+        doc.blocks[1].text = "Prior record: Cedar limit, pending.".into();
+        let mut proposal = structured_proposal();
+        proposal.evidence.push(Quote {
+            block: "L2.1".into(),
+            quote: "Prior record: Cedar limit, pending.".into(),
+        });
+        proposal.fact.as_mut().unwrap().property.evidence_index = 1;
+        let a = prepare_structured_capture(&doc, &proposal, "Cedar approved limit").unwrap();
+        proposal.fact.as_mut().unwrap().property.evidence_index = 0;
+        proposal.fact.as_mut().unwrap().subject.evidence_index = 1;
+        let b = prepare_structured_capture(&doc, &proposal, "Cedar approved limit").unwrap();
+        assert_eq!(a.candidate.claim, b.candidate.claim);
+        let capture = CaptureDecision {
+            candidate_sha256: a.candidate_sha256().into(),
+            reviewer: "Integrated reviewer".into(),
+            verdict: CaptureVerdict::Durable,
+        };
+        assert_eq!(
+            review_capture_only(&b, &capture),
+            Err(ClaimError::ReviewMismatch)
         );
     }
 }
