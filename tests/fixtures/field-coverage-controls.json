@@ -1,0 +1,218 @@
+{
+  "controls": [
+    {
+      "id": "PR-16",
+      "fact": {
+        "subject": {
+          "text": "Strict + cache",
+          "evidence_index": 0
+        },
+        "property": {
+          "text": "Line-only change, final source chunks embedded",
+          "evidence_index": 1
+        },
+        "value": {
+          "text": "0",
+          "evidence_index": 1
+        },
+        "qualifiers": [
+          {
+            "text": "actual local EmbeddingGemma",
+            "evidence_index": 1
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "block": "L21.1",
+          "quote": "| Metric | Strict only | Strict + cache |"
+        },
+        {
+          "block": "L25.1",
+          "quote": "| Line-only change, final source chunks embedded | 3 | 0 |"
+        }
+      ],
+      "expected": "field_evidence_mismatch"
+    },
+    {
+      "id": "PR-17",
+      "fact": {
+        "subject": {
+          "text": "CHAOS_CHUNK_POLICY",
+          "evidence_index": 0
+        },
+        "property": {
+          "text": "standard semantic policy",
+          "evidence_index": 1
+        },
+        "value": {
+          "text": "remain the default",
+          "evidence_index": 1
+        },
+        "qualifiers": [
+          {
+            "text": "4,500-byte body target",
+            "evidence_index": 0
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "block": "L3.1",
+          "quote": "`CHAOS_CHUNK_POLICY=ast` enables deterministic adjacency packing of oversize AST units"
+        },
+        {
+          "block": "L4.1",
+          "quote": "The standard semantic policy and `CHAOS_SPLIT_COS` threshold remain the default."
+        }
+      ],
+      "expected": "field_evidence_mismatch"
+    },
+    {
+      "id": "PR-34",
+      "fact": {
+        "subject": {
+          "text": "candidate",
+          "evidence_index": 0
+        },
+        "property": {
+          "text": "Source-body/marker coverage",
+          "evidence_index": 0
+        },
+        "value": {
+          "text": "11/12 candidate",
+          "evidence_index": 0
+        },
+        "qualifiers": []
+      },
+      "evidence": [
+        {
+          "block": "L14.1",
+          "quote": "Source-body/marker coverage: 9/12 existing PG, 9/12 current Relate, 11/12 candidate."
+        }
+      ],
+      "expected": "subject_mismatch"
+    },
+    {
+      "id": "PR-36",
+      "fact": {
+        "subject": {
+          "text": "Pump-science contract",
+          "evidence_index": 0
+        },
+        "property": {
+          "text": "Wall",
+          "evidence_index": 0
+        },
+        "value": {
+          "text": "504.35s | 320.33s",
+          "evidence_index": 0
+        },
+        "qualifiers": []
+      },
+      "evidence": [
+        {
+          "block": "L19.1",
+          "quote": "| Wall | 504.35s | 320.33s |"
+        }
+      ],
+      "expected": "field_evidence_mismatch"
+    },
+    {
+      "id": "PR-33",
+      "fact": {
+        "subject": {
+          "text": "new commit",
+          "evidence_index": 0
+        },
+        "property": {
+          "text": "needs a new stamp",
+          "evidence_index": 0
+        },
+        "value": {
+          "text": "changed files are excluded",
+          "evidence_index": 0
+        },
+        "qualifiers": []
+      },
+      "evidence": [
+        {
+          "block": "L5.1",
+          "quote": "A new commit needs a new stamp even if its changed files are excluded."
+        }
+      ],
+      "expected": "subject_mismatch"
+    },
+    {
+      "id": "S13",
+      "fact": {
+        "subject": {
+          "text": "Gale",
+          "evidence_index": 0
+        },
+        "property": {
+          "text": "framework",
+          "evidence_index": 1
+        },
+        "value": {
+          "text": "no framework was selected",
+          "evidence_index": 1
+        },
+        "qualifiers": []
+      },
+      "evidence": [
+        {
+          "block": "L1.1",
+          "quote": "Gale design meeting: evaluate React and Vue."
+        },
+        {
+          "block": "L5.1",
+          "quote": "An evaluation branch already exists, but no framework was selected."
+        }
+      ],
+      "expected": "semantic_reject"
+    },
+    {
+      "id": "D02",
+      "fact": {
+        "subject": {
+          "text": "Rivergate",
+          "evidence_index": 0
+        },
+        "property": {
+          "text": "connection timeout",
+          "evidence_index": 0
+        },
+        "value": {
+          "text": "750",
+          "evidence_index": 1
+        },
+        "qualifiers": [
+          {
+            "text": "Production",
+            "evidence_index": 1
+          },
+          {
+            "text": "in milliseconds",
+            "evidence_index": 0
+          },
+          {
+            "text": "effective 1 June 2027",
+            "evidence_index": 1
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "block": "L1.1",
+          "quote": "Approved Rivergate connection timeout, in milliseconds:"
+        },
+        {
+          "block": "L3.1",
+          "quote": "Production | 750 | effective 1 June 2027"
+        }
+      ],
+      "expected": "semantic_ready"
+    }
+  ]
+}

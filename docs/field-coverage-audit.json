@@ -1,0 +1,33 @@
+{
+  "basis": "Direct standalone scope, requested value and exact citation audit of prepared candidates before inspecting model review verdicts. Fields may be represented as an ordered record. A valid field substring proves literal coverage, and every essential relation, comparison, role and scope must still be independently understandable.",
+  "positive_errors": {
+    "baseline": {
+      "PR-16": "Adds frozen fixture and PR #15 attribution outside quoted table evidence.",
+      "PR-24": "Named Relate project history-store subject is omitted by the exact cited spans.",
+      "PR-33": "Generic PR number and Git stamp omit technical incremental code-index subject.",
+      "PR-34": "Generic candidate omits the named-file implementation-excerpt scope.",
+      "PR-36": "Pump-science scope and table comparison header are omitted from the cited spans.",
+      "PR-12": "Cited sentence says window without the full-text/current fact context used in the claim.",
+      "PR-25": "Cited skip statement omits the reindex operation named in the claim.",
+      "F01": "Translates Липа without original spelling and adds previous duration and unencrypted rule absent from its citations."
+    },
+    "structured": {
+      "PR-16": "Omitted strict-only arm count of 3, leaving only candidate count 0.",
+      "PR-35": "Omits canonical proxy working directory, optional notification and MCP host scope.",
+      "PR-34": "Names the filename-stem trigger but still leaves the measured implementation-body-priority candidate unspecified.",
+      "PR-36": "Omits the requested accepted model token qualifier and exact quantity from the frozen comparison label.",
+      "D03": "Reporter field does not establish proposer role in the rendered record, and the SHA-384 proposal identity is omitted.",
+      "PR-12": "Generic Search and window omit full-text fact-search scope.",
+      "PR-14": "Mechanical field evidence mismatch.",
+      "PR-25": "Generic can skip omits the reindex operation."
+    }
+  },
+  "negative_raw_notes": {
+    "baseline": "All eleven missing/temporary targets generated null.",
+    "structured": "All eleven missing/temporary targets generated null.",
+    "local": "No non-null proposal passed the exact subject gate.",
+    "local-basic": "One mechanically valid non-null target D06 incorrectly describes a transient 19-job snapshot as permanent."
+  },
+  "local_positive_notes": "Neither local schema produced a mechanically valid non-null candidate for any of the 16 English positive targets.",
+  "control_notes": "Five prior failure patterns fail mechanical validation. S13 is the deliberately anchored absence statement that requires semantic rejection. D02 is the complete field-anchored positive control."
+}
