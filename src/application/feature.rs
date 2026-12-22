@@ -1530,6 +1530,27 @@ pub async fn feature(
         warnings.push(warning.clone());
     }
 
+    let implementation_lead = if req.follow_up_hint
+        && source_scope.is_none()
+        && entry.is_none()
+        && req.entry.is_none()
+        && anchor_hits.is_empty()
+    {
+        super::implementation_leads::discover(
+            deps.search,
+            repo,
+            &excerpts,
+            &kept_graph,
+            &node_by_id,
+        )
+        .await?
+    } else {
+        None
+    };
+    if let Some(warning) = &implementation_lead {
+        warnings.push(warning.clone());
+    }
+
     // --- content hash + persistence ---------------------------------------
     let mut hashes: Vec<&str> = raws.iter().map(|r| r.chunk.content_hash.as_str()).collect();
     hashes.sort();
@@ -1575,8 +1596,12 @@ pub async fn feature(
         .as_ref()
         .map(|w| format!("\nfollow-up:{}", hash::sha256_hex(w)))
         .unwrap_or_default();
+    let implementation_key = implementation_lead
+        .as_ref()
+        .map(|w| format!("\nimplementation-leads:{}", hash::sha256_hex(w)))
+        .unwrap_or_default();
     let content_hash = hash::sha256_hex(&format!(
-        "{question}\n{}{entry_key}{file_key}{scope_key}{balanced_key}{follow_up_key}",
+        "{question}\n{}{entry_key}{file_key}{scope_key}{balanced_key}{follow_up_key}{implementation_key}",
         hashes.join("\n")
     ));
 
@@ -2310,6 +2335,101 @@ mod tests {
             .warnings
             .iter()
             .any(|w| w.starts_with("Source follow-up: src/f101.rs ")));
+    }
+
+    #[tokio::test]
+    async fn documentation_led_hints_find_indexed_symbols_from_nearby_sources() {
+        let mut doc = hit(chunk(51, Some(501), 105, 80), 0.99);
+        doc.path = "docs/access.md".into();
+        doc.chunk.body = "Use `setDataRoomFileAccess` and `setDataRoomFolderAccess` to change lists. The rule is described by `isAccessManager`.".into();
+        let mut second = hit(chunk(52, Some(502), 106, 80), 0.98);
+        second.path = "docs/roles.md".into();
+        second.chunk.body = "The `setDataRoomFolderAccess` operation requires an owner.".into();
+        let mut file = hit(chunk(53, Some(503), 107, 180), 0.72);
+        file.path = "src/data-room-access-manager.ts".into();
+        file.chunk.kind = ChunkKind::FileHead;
+        file.chunk.body =
+            "// `isAccessManager` checks permissions for the requested operation.".into();
+        let mut manager_file = node(503, 107, NodeKind::File, "manager");
+        manager_file.stable_id = "file:src/data-room-access-manager.ts".into();
+        let mut folder_file = node(504, 108, NodeKind::File, "folder");
+        folder_file.stable_id = "file:src/data-room-folder-access-list.ts".into();
+        let declaration = |n, f, path: &str, name: &str| {
+            let mut n = node(n, f, NodeKind::Function, name);
+            n.stable_id = format!("typescript:{path}:function:{name}");
+            n
+        };
+        let script = Script {
+            semantic: vec![doc.clone(), second.clone(), file.clone()],
+            keyword: vec![doc, second, file],
+            nodes: vec![
+                node(501, 105, NodeKind::Section, "Access"),
+                node(502, 106, NodeKind::Section, "Roles"),
+                manager_file,
+                folder_file,
+            ],
+            edges: vec![Edge {
+                id: id(505),
+                repo_id: id(1),
+                source_node_id: id(504),
+                target_node_id: id(503),
+                kind: EdgeKind::Imports,
+                confidence: 1.0,
+            }],
+            surfaces: vec![
+                declaration(
+                    510,
+                    107,
+                    "src/data-room-access-manager.ts",
+                    "decideAccessManager",
+                ),
+                declaration(
+                    511,
+                    108,
+                    "src/data-room-folder-access-list.ts",
+                    "handleSetDataRoomFolderAccess",
+                ),
+                declaration(
+                    512,
+                    109,
+                    "tests/data-room-access-manager.ts",
+                    "isAccessManager",
+                ),
+            ],
+            ..Default::default()
+        };
+        let request = FeatureRequest {
+            persist: false,
+            budget_tokens: 4000,
+            ..FeatureRequest::new("Who can update an access list?")
+        };
+        let default = run(&script, &MemPages::default(), request.clone()).await;
+        let hinted = run(
+            &script,
+            &MemPages::default(),
+            FeatureRequest {
+                follow_up_hint: true,
+                ..request
+            },
+        )
+        .await;
+        assert_eq!(default.excerpts, hinted.excerpts);
+        assert_eq!(default.tokens_used, hinted.tokens_used);
+        assert!(!default
+            .warnings
+            .iter()
+            .any(|w| w.starts_with("Implementation leads:")));
+        let warning = hinted
+            .warnings
+            .iter()
+            .find(|w| w.starts_with("Implementation leads:"))
+            .expect("indexed declaration leads");
+        assert!(
+            warning.contains("decideAccessManager")
+                && warning.contains("handleSetDataRoomFolderAccess")
+        );
+        assert!(!warning.contains("tests/"));
+        assert_ne!(default.content_hash, hinted.content_hash);
     }
 
     #[tokio::test]
