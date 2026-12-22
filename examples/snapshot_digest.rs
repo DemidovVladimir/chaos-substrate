@@ -1,25 +1,195 @@
 //! Read-only logical comparison of a published Relate snapshot.
-use anyhow::{Context, Result};
-use relate::{Connection, Database};
+use anyhow::{bail, ensure, Context, Result};
+use relate::{BatchFlow, CancelToken, Connection, Database, StreamEvent, Value};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
+
+type RowDigest = [u8; 32];
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+struct Group<K> {
+    key: K,
+    count: usize,
+    sha256: String,
+}
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 struct Manifest {
-    nodes: usize,
-    relationships: usize,
+    format: &'static str,
+    nodes: Vec<Group<Vec<String>>>,
+    relationships: Vec<Group<String>>,
 }
 
-// Existing restore gate: opening the database and comparing counts.
+fn bytes(hash: &mut Sha256, value: &[u8]) {
+    hash.update((value.len() as u64).to_be_bytes());
+    hash.update(value);
+}
+
+// Encode property types explicitly. Keep list order and exact floating-point
+// bits, including each coordinate of the native FLOAT32 code embeddings.
+// Unknown persisted types fail the audit instead of being silently omitted.
+fn property(hash: &mut Sha256, value: &Value) -> Result<()> {
+    match value {
+        Value::Null => hash.update(b"n"),
+        Value::Bool(v) => hash.update([b'b', u8::from(*v)]),
+        Value::Int(v) => {
+            hash.update(b"i");
+            hash.update(v.to_be_bytes());
+        }
+        Value::Float(v) => {
+            hash.update(b"f");
+            hash.update(v.to_bits().to_be_bytes());
+        }
+        Value::String(v) => {
+            hash.update(b"s");
+            bytes(hash, v.as_bytes());
+        }
+        Value::List(items) => {
+            hash.update(b"l");
+            hash.update((items.len() as u64).to_be_bytes());
+            for item in items.iter() {
+                property(hash, item)?;
+            }
+        }
+        Value::Map(fields) => {
+            hash.update(b"m");
+            hash.update((fields.len() as u64).to_be_bytes());
+            let mut fields: Vec<_> = fields.iter().collect();
+            fields.sort_unstable_by(|a, b| a.0.cmp(b.0));
+            for (key, value) in fields {
+                bytes(hash, key.as_bytes());
+                property(hash, value)?;
+            }
+        }
+        Value::Uuid(v) => {
+            hash.update(b"u");
+            hash.update(v.to_be_bytes());
+        }
+        Value::Vector { coord, coords } => {
+            hash.update(b"v");
+            hash.update([coord.order_rank()]);
+            let coordinates = coords
+                .as_f32()
+                .context("unsupported vector coordinate type")?;
+            hash.update((coordinates.len() as u64).to_be_bytes());
+            for value in coordinates {
+                hash.update(value.to_bits().to_be_bytes());
+            }
+        }
+        _ => bail!("unsupported persisted property type in logical snapshot"),
+    }
+    Ok(())
+}
+
+// Relate streams rows in bounded batches. Only fixed-size digests and node
+// identities are retained, even when the original graph contains large code
+// excerpts or native vectors. Propagate any failed row or query.
+fn scan(
+    connection: &mut Connection,
+    query: &str,
+    mut consume: impl FnMut(&[Value]) -> Result<()> + Send,
+) -> Result<()> {
+    connection.query_streaming(query, Default::default(), CancelToken::new(), |event| {
+        if let StreamEvent::Batch(rows) = event {
+            for row in rows {
+                consume(&row).map_err(|error| relate::Error::Semantic(error.to_string()))?;
+            }
+        }
+        Ok(BatchFlow::Continue)
+    })?;
+    Ok(())
+}
+
+fn groups<K: Ord>(rows: BTreeMap<K, Vec<RowDigest>>) -> Vec<Group<K>> {
+    rows.into_iter()
+        .map(|(key, mut digests)| {
+            digests.sort_unstable();
+            let mut hash = Sha256::new();
+            hash.update(b"chaos-logical-group-v1");
+            hash.update((digests.len() as u64).to_be_bytes());
+            for digest in &digests {
+                hash.update(digest);
+            }
+            Group {
+                key,
+                count: digests.len(),
+                sha256: format!("{:x}", hash.finalize()),
+            }
+        })
+        .collect()
+}
+
 fn manifest(connection: &mut Connection) -> Result<Manifest> {
-    let count = |connection: &mut Connection, query: &str| -> Result<usize> {
-        Ok(connection.query(query)?.rows[0][0]
-            .as_int()
-            .context("count")? as usize)
-    };
+    let mut identities = HashMap::<i64, RowDigest>::new();
+    let mut nodes = BTreeMap::<Vec<String>, Vec<RowDigest>>::new();
+    scan(
+        connection,
+        "MATCH (n) RETURN id(n), labels(n), properties(n)",
+        |row| {
+            let [id, Value::List(labels), fields] = row else {
+                bail!("malformed node row")
+            };
+            let id = id.as_int().context("invalid node identity")?;
+            let mut labels = labels
+                .iter()
+                .map(|label| {
+                    label
+                        .as_string()
+                        .map(str::to_owned)
+                        .context("invalid node label")
+                })
+                .collect::<Result<Vec<_>>>()?;
+            labels.sort_unstable();
+            let mut hash = Sha256::new();
+            hash.update(b"chaos-logical-node-v1");
+            hash.update((labels.len() as u64).to_be_bytes());
+            for label in &labels {
+                bytes(&mut hash, label.as_bytes());
+            }
+            property(&mut hash, fields)?;
+            let digest = hash.finalize().into();
+            ensure!(
+                identities.insert(id, digest).is_none(),
+                "duplicate physical node identity"
+            );
+            nodes.entry(labels).or_default().push(digest);
+            Ok(())
+        },
+    )?;
+
+    let mut relationships = BTreeMap::<String, Vec<RowDigest>>::new();
+    scan(
+        connection,
+        "MATCH (a)-[r]->(b) RETURN id(a), type(r), id(b), properties(r)",
+        |row| {
+            let [from, kind, to, fields] = row else {
+                bail!("malformed relationship row")
+            };
+            let endpoint = |id: &Value| -> Result<&RowDigest> {
+                identities
+                    .get(&id.as_int().context("invalid endpoint identity")?)
+                    .context("relationship endpoint was not scanned")
+            };
+            let kind = kind.as_string().context("invalid relationship type")?;
+            let mut hash = Sha256::new();
+            hash.update(b"chaos-logical-relationship-v1");
+            hash.update(endpoint(from)?);
+            bytes(&mut hash, kind.as_bytes());
+            hash.update(endpoint(to)?);
+            property(&mut hash, fields)?;
+            relationships
+                .entry(kind.to_owned())
+                .or_default()
+                .push(hash.finalize().into());
+            Ok(())
+        },
+    )?;
     Ok(Manifest {
-        nodes: count(connection, "MATCH (n) RETURN count(n)")?,
-        relationships: count(connection, "MATCH ()-[r]->() RETURN count(r)")?,
+        format: "chaos-logical-snapshot-v1",
+        nodes: groups(nodes),
+        relationships: groups(relationships),
     })
 }
 
@@ -33,13 +203,19 @@ fn read_manifest(path: &Path) -> Result<Manifest> {
 }
 
 fn main() -> Result<()> {
-    let path = std::env::args_os()
-        .nth(1)
-        .context("usage: snapshot_digest FILE")?;
-    println!(
-        "{}",
-        serde_json::to_string(&read_manifest(Path::new(&path))?)?
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    ensure!(
+        (1..=2).contains(&args.len()),
+        "usage: snapshot_digest SOURCE [RESTORED]"
     );
+    let original = read_manifest(Path::new(&args[0]))?;
+    if let Some(restored) = args.get(1) {
+        ensure!(
+            original == read_manifest(Path::new(restored))?,
+            "logical snapshot differs from source"
+        );
+    }
+    println!("{}", serde_json::to_string(&original)?);
     Ok(())
 }
 
