@@ -277,4 +277,15 @@ mod tests {
         );
         assert_ne!(edited, read_manifest(&second).unwrap());
     }
+    #[test]
+    fn indistinguishable_past_rows_must_each_belong_to_one_fact() {
+        let (_dir, path) = snapshot(true);
+        change(&path, "CREATE (:Fact {print:'second',text:'Other fact',words:'fact',added:2})-[:REPLACED]->(:Past {text:'Previous fact',until:3})");
+        assert!(read_manifest(&path).is_ok());
+        // Sharing one historical row and orphaning its identical twin leaves
+        // the counts and multiset of (source content, relationship, target
+        // content) unchanged. It breaks the fact store's ownership invariant.
+        change(&path, "MATCH (a:Fact {print:'first'})-[:REPLACED]->(p:Past), (b:Fact {print:'second'})-[r:REPLACED]->(:Past) DELETE r CREATE (b)-[:REPLACED]->(p)");
+        assert!(read_manifest(&path).is_err());
+    }
 }
