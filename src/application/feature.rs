@@ -610,6 +610,7 @@ fn preceding_file_parts(
 // long parts in the leading fused candidates. Exact anchors and named-file
 // allocation retain their established order and budget.
 const PART_LOOKAHEAD: usize = 10;
+const PART_LEADING: usize = 5;
 const PART_SCORE_RATIO: f32 = 0.85;
 const PART_GROUP_MAX: usize = 3;
 
@@ -651,6 +652,9 @@ fn balance_source_parts(
         .collect();
     let mut seen_files = HashSet::new();
     for (first, hit) in &part_candidates {
+        if !fused.iter().take(PART_LEADING).any(|f| f.key == first.key) {
+            break;
+        }
         if !seen_files.insert(hit.path.as_str()) {
             continue;
         }
@@ -1421,9 +1425,10 @@ pub async fn feature(
         let (code, truncated) = if let Some(cap) = window_chars {
             // Source body ranges can be validated before emitting a shifted
             // contiguous excerpt. Other layouts keep ordinary prefix clipping.
-            let body_lines = r.chunk.body.lines().count();
+            let body = r.chunk.body.trim_end();
+            let body_lines = body.lines().count();
             let text = if lines[0] > 0 && lines[1] - lines[0] + 1 == body_lines as i32 {
-                let window = budget::focus_window(&r.chunk.body, &question, cap.saturating_sub(1));
+                let window = budget::focus_window(body, &question, cap.saturating_sub(1));
                 lines = [
                     lines[0] + window.first_line as i32,
                     lines[0] + window.last_line as i32,
