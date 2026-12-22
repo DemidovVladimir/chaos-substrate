@@ -118,6 +118,99 @@ pub fn clip_at_line(body: &str, max_chars: usize) -> &str {
     }
 }
 
+/// A contiguous window of an indexed source part. Line offsets are relative
+/// to the original body, with inclusive end. No generated code enters it.
+pub struct SourceWindow<'a> {
+    pub text: &'a str,
+    pub first_line: usize,
+    pub last_line: usize,
+}
+
+/// Prefer a bounded window containing distinctive code identifiers when
+/// sharing the budget between similarly ranked source parts. Repeated
+/// statements and comments have little influence on the selected window.
+pub fn focus_window<'a>(body: &'a str, question: &str, max_chars: usize) -> SourceWindow<'a> {
+    use std::collections::{HashMap, HashSet};
+    fn terms(text: &str) -> HashSet<String> {
+        text.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .filter(|word| word.len() >= 2 && word.chars().any(char::is_alphabetic))
+            .map(str::to_lowercase)
+            .collect()
+    }
+    fn literal_definition(code: &str) -> bool {
+        // A directly assigned literal is a concrete, distinguishing source
+        // value. Give it the same weight as one exact query identifier.
+        let Some((left, right)) = code.split_once('=') else {
+            return false;
+        };
+        if !left
+            .trim_end()
+            .ends_with(|c: char| c.is_alphanumeric() || c == '_' || c == ']')
+        {
+            return false;
+        }
+        let rhs = right.trim_start();
+        let rhs = rhs.strip_prefix('-').unwrap_or(rhs);
+        rhs.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '\"' | '\'' | '`'))
+    }
+    let query = terms(question);
+    let lines: Vec<_> = body.split_inclusive('\n').collect();
+    let tokens: Vec<_> = lines
+        .iter()
+        .map(|line| terms(line.split_once("//").map_or(line, |(code, _)| code)))
+        .collect();
+    let mut frequencies = HashMap::new();
+    for line in &tokens {
+        for term in line {
+            *frequencies.entry(term).or_insert(0usize) += 1;
+        }
+    }
+    let weights: Vec<usize> = tokens
+        .iter()
+        .zip(&lines)
+        .map(|(terms, line)| {
+            let code = line.split_once("//").map_or(*line, |(code, _)| code);
+            terms
+                .iter()
+                .map(|term| 1024 / frequencies[term] + usize::from(query.contains(term)) * 4096)
+                .sum::<usize>()
+                + usize::from(literal_definition(code)) * 4096
+        })
+        .collect();
+    let mut offsets = Vec::with_capacity(lines.len() + 1);
+    offsets.push(0usize);
+    for line in lines {
+        offsets.push(offsets.last().unwrap() + line.len());
+    }
+    let mut first = 0usize;
+    let mut weight = 0usize;
+    let mut best: Option<(usize, usize, usize)> = None;
+    for (last, line_weight) in weights.iter().enumerate() {
+        weight += line_weight;
+        while first <= last && offsets[last + 1] - offsets[first] > max_chars {
+            weight -= weights[first];
+            first += 1;
+        }
+        if first <= last && best.is_none_or(|(_, _, score)| weight > score) {
+            best = Some((first, last, weight));
+        }
+    }
+    if let Some((first, last, _)) = best {
+        SourceWindow {
+            text: &body[offsets[first]..offsets[last + 1]],
+            first_line: first,
+            last_line: last,
+        }
+    } else {
+        let text = clip_at_line(body, max_chars);
+        SourceWindow {
+            text,
+            first_line: 0,
+            last_line: text.lines().count().saturating_sub(1),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -211,5 +304,23 @@ mod tests {
         assert_eq!(c, "éé");
         let c = clip_at_line("é\nééé", 3);
         assert_eq!(c, "é");
+    }
+    #[test]
+    fn focused_window_keeps_distinct_literal_definition_among_later_guard_lines() {
+        let mut body = String::new();
+        for line in 0..56 {
+            body.push_str(&format!(
+                "score = score + {line}; // check bond escrow settlement pool sequence {line}\n"
+            ));
+            if line == 2 {
+                body.push_str("uint256 maxBond = 480 ether;\n");
+            }
+            if line == 54 {
+                body.push_str("require(score < maxBond, \"Window expired\");\n");
+            }
+        }
+        let window = focus_window(&body, "Quel est le plafond du dépôt de garantie?", 2200);
+        assert!(window.text.contains("maxBond = 480 ether"));
+        assert!(window.text.len() <= 2200);
     }
 }
