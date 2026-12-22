@@ -3,7 +3,7 @@ use anyhow::{bail, ensure, Context, Result};
 use relate::{BatchFlow, CancelToken, Connection, Database, StreamEvent, Value};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 type RowDigest = [u8; 32];
@@ -124,6 +124,9 @@ fn groups<K: Ord>(rows: BTreeMap<K, Vec<RowDigest>>) -> Vec<Group<K>> {
 fn manifest(connection: &mut Connection) -> Result<Manifest> {
     let mut identities = HashMap::<i64, RowDigest>::new();
     let mut nodes = BTreeMap::<Vec<String>, Vec<RowDigest>>::new();
+    let mut unique = HashSet::<RowDigest>::new();
+    let mut facts = HashSet::<i64>::new();
+    let mut past_owners = HashMap::<i64, usize>::new();
     scan(
         connection,
         "MATCH (n) RETURN id(n), labels(n), properties(n)",
@@ -154,6 +157,17 @@ fn manifest(connection: &mut Connection) -> Result<Manifest> {
                 identities.insert(id, digest).is_none(),
                 "duplicate physical node identity"
             );
+            // Fact history is the only anonymous repeatable node in these
+            // schemas. Each Past row has exactly one owning Fact. Other
+            // nodes have stable identity properties and must be distinguishable.
+            if labels.iter().any(|label| label == "Past") {
+                past_owners.insert(id, 0);
+            } else {
+                ensure!(unique.insert(digest), "duplicate logical node identity");
+                if labels.iter().any(|label| label == "Fact") {
+                    facts.insert(id);
+                }
+            }
             nodes.entry(labels).or_default().push(digest);
             Ok(())
         },
@@ -167,12 +181,25 @@ fn manifest(connection: &mut Connection) -> Result<Manifest> {
             let [from, kind, to, fields] = row else {
                 bail!("malformed relationship row")
             };
-            let endpoint = |id: &Value| -> Result<&RowDigest> {
+            let from = from.as_int().context("invalid source identity")?;
+            let to = to.as_int().context("invalid target identity")?;
+            let endpoint = |id: i64| -> Result<&RowDigest> {
                 identities
-                    .get(&id.as_int().context("invalid endpoint identity")?)
+                    .get(&id)
                     .context("relationship endpoint was not scanned")
             };
             let kind = kind.as_string().context("invalid relationship type")?;
+            ensure!(
+                !past_owners.contains_key(&from),
+                "historical fact has an outgoing relationship"
+            );
+            if let Some(owners) = past_owners.get_mut(&to) {
+                ensure!(
+                    kind == "REPLACED" && facts.contains(&from),
+                    "historical fact has an invalid owner relationship"
+                );
+                *owners += 1;
+            }
             let mut hash = Sha256::new();
             hash.update(b"chaos-logical-relationship-v1");
             hash.update(endpoint(from)?);
@@ -186,6 +213,10 @@ fn manifest(connection: &mut Connection) -> Result<Manifest> {
             Ok(())
         },
     )?;
+    ensure!(
+        past_owners.values().all(|owners| *owners == 1),
+        "each historical fact must have exactly one owner"
+    );
     Ok(Manifest {
         format: "chaos-logical-snapshot-v1",
         nodes: groups(nodes),
