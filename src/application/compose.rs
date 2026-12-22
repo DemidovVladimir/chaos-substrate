@@ -567,7 +567,13 @@ mod tests {
         async fn literal(&self, _: Uuid, _: &str, _: Option<&[Uuid]>, _: i64) -> Result<Vec<Hit>> {
             unimplemented!()
         }
-        async fn declarations(&self, _: Uuid, _: &str, _: i64) -> Result<Vec<Hit>> {
+        async fn declarations(
+            &self,
+            _: Uuid,
+            _: &str,
+            _: Option<&[Uuid]>,
+            _: i64,
+        ) -> Result<Vec<Hit>> {
             unimplemented!()
         }
         async fn communities_by_embedding(
@@ -606,6 +612,9 @@ mod tests {
                 .collect())
         }
         async fn file_paths(&self, _: &[Uuid]) -> Result<Vec<(Uuid, String)>> {
+            unimplemented!()
+        }
+        async fn repo_file_paths(&self, _: Uuid) -> Result<Vec<(Uuid, String)>> {
             unimplemented!()
         }
         async fn graphql_fields(&self, _: Uuid, _: &[String]) -> Result<Vec<Node>> {

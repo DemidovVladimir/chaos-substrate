@@ -165,28 +165,50 @@ async fn check<S: IndexStore + SearchStore + CommunityStore>(store: &S) -> Resul
     store.upsert_repo(&foreign).await?;
     store.replace_repo(foreign.id, &foreign_bundle).await?;
 
-    let exact = store.declarations(repo.id, "initializeAccount", 16).await?;
+    let exact = store
+        .declarations(repo.id, "initializeAccount", None, 16)
+        .await?;
     assert_eq!(
         exact.iter().map(|h| h.path.as_str()).collect::<Vec<_>>(),
         ["src/account.ts", "src/other.ts"]
     );
     assert_eq!(exact[0].chunk.id, first.id);
     assert_eq!(
-        store.declarations(repo.id, "initializeAccount", 1).await?[0]
+        store
+            .declarations(repo.id, "initializeAccount", None, 1)
+            .await?[0]
             .chunk
             .id,
         first.id
     );
     assert!(store
-        .declarations(repo.id, "initializeAccount", 0)
+        .declarations(repo.id, "initializeAccount", None, 0)
         .await?
         .is_empty());
     assert!(store
-        .declarations(repo.id, "initializeaccount", 16)
+        .declarations(repo.id, "initializeaccount", None, 16)
         .await?
         .is_empty());
-    let alternative = store.declarations(repo.id, "InitializeAccount", 16).await?;
+    let alternative = store
+        .declarations(repo.id, "InitializeAccount", None, 16)
+        .await?;
     assert_eq!(alternative[0].path, "src/casing.ts");
+    let files = store.repo_file_paths(repo.id).await?;
+    assert!(!files.iter().any(|(_, path)| path == "src/aaa.ts"));
+    let other = files
+        .iter()
+        .find(|(_, path)| path == "src/other.ts")
+        .unwrap()
+        .0;
+    let scoped = store
+        .declarations(repo.id, "initializeAccount", Some(&[other]), 16)
+        .await?;
+    assert_eq!(scoped.len(), 1);
+    assert_eq!(scoped[0].path, "src/other.ts");
+    assert!(store
+        .declarations(repo.id, "initializeAccount", Some(&[]), 16)
+        .await?
+        .is_empty());
 
     let embedder = FixtureEmbedder;
     let model = embedder.model_ref().await?;
@@ -300,6 +322,11 @@ async fn check<S: IndexStore + SearchStore + CommunityStore>(store: &S) -> Resul
         .warnings
         .iter()
         .any(|w| w.contains("src/missing/Policy.ts")));
+    let missing_basename = ask("What does resolveScope return in `Missing.ts`?").await?;
+    assert!(missing_basename.excerpts.is_empty());
+    let ordinary = ask("Where is initializeAccount defined for Node.js?").await?;
+    assert!(ordinary.excerpts.iter().any(|e| e.path == "src/account.ts"));
+    assert!(ordinary.excerpts.iter().any(|e| e.path == "src/other.ts"));
     Ok(())
 }
 

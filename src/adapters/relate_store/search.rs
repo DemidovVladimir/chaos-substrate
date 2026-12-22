@@ -285,37 +285,50 @@ impl SearchStore for RelateStore {
         })
     }
 
-    async fn declarations(&self, repo_id: Uuid, name: &str, limit: i64) -> Result<Vec<Hit>> {
-        if search_limit(limit)? == 0 {
+    async fn declarations(
+        &self,
+        repo_id: Uuid,
+        name: &str,
+        file_ids: Option<&[Uuid]>,
+        limit: i64,
+    ) -> Result<Vec<Hit>> {
+        if search_limit(limit)? == 0 || file_ids.is_some_and(<[Uuid]>::is_empty) {
             return Ok(Vec::new());
         }
-        let parameters = params([
-            ("repo", uuid_value(repo_id)),
+        let mut parameters = scope_params(repo_id, file_ids);
+        parameters.extend(params([
             ("name", str_value(name)),
             (
                 "kinds",
                 list(DECLARATION_KINDS.iter().map(|k| str_value(k.as_str()))),
             ),
             ("limit", Value::Int(limit)),
-        ]);
-        self.read(|db| {
-            let rows = db.query_with_params(
-                "MATCH (n:CodeNode {repo_id:$repo}) WHERE n.name=$name AND n.kind IN $kinds \
-                 MATCH (c:CodeChunk {node_id:n.id}) WHERE c.repo_id=$repo AND c.file_id=n.file_id \
+        ]));
+        let scope = if file_ids.is_some() {
+            " AND n.file_id IN $files"
+        } else {
+            ""
+        };
+        let statement = format!("MATCH (n:CodeNode {{repo_id:$repo}}) WHERE n.name=$name AND n.kind IN $kinds{scope} \
+                 MATCH (c:CodeChunk {{node_id:n.id}}) WHERE c.repo_id=$repo AND c.file_id=n.file_id \
                      AND c.kind IN ['unit','part'] AND c.line_start IS NOT NULL \
                  WITH n,c ORDER BY c.line_start,c.id \
-                 WITH n,collect({id:c.id,file:c.file_id,line:c.line_start})[0] AS first \
-                 MATCH (f:CodeFile {id:first.file}) \
+                 WITH n,collect({{id:c.id,file:c.file_id,line:c.line_start}})[0] AS first \
+                 MATCH (f:CodeFile {{id:first.file}}) \
                  WITH first,f.path AS path ORDER BY toLower(path),path DESC,first.line,first.id LIMIT $limit \
-                 MATCH (c:CodeChunk {id:first.id}) RETURN properties(c),path \
-                 ORDER BY toLower(path),path DESC,first.line,first.id",
-                parameters,
-            )?.rows;
-            rows.iter().map(|row| Ok(Hit {
-                chunk: decode(&row[0])?,
-                path: path(&row[1])?,
-                score: 1.0,
-            })).collect()
+                 MATCH (c:CodeChunk {{id:first.id}}) RETURN properties(c),path \
+                 ORDER BY toLower(path),path DESC,first.line,first.id");
+        self.read(|db| {
+            let rows = db.query_with_params(&statement, parameters)?.rows;
+            rows.iter()
+                .map(|row| {
+                    Ok(Hit {
+                        chunk: decode(&row[0])?,
+                        path: path(&row[1])?,
+                        score: 1.0,
+                    })
+                })
+                .collect()
         })
     }
 
@@ -420,6 +433,19 @@ impl SearchStore for RelateStore {
             rows.iter()
                 .map(|row| Ok((uuid(&row[0])?, path(&row[1])?)))
                 .collect()
+        })
+    }
+
+    async fn repo_file_paths(&self, repo_id: Uuid) -> Result<Vec<(Uuid, String)>> {
+        self.read(|db| {
+            db.query_with_params(
+                "MATCH (f:CodeFile {repo_id:$repo}) RETURN f.id,f.path ORDER BY f.path,f.id",
+                params([("repo", uuid_value(repo_id))]),
+            )?
+            .rows
+            .iter()
+            .map(|row| Ok((uuid(&row[0])?, path(&row[1])?)))
+            .collect()
         })
     }
 

@@ -51,10 +51,16 @@ pub trait SearchStore: Send + Sync {
         limit: i64,
     ) -> Result<Vec<Hit>>;
 
-    /// Case-sensitive named code declarations over the whole repository.
+    /// Case-sensitive named code declarations, optionally within file ids.
     /// Return the earliest unit/part chunk of each matching node, at most
     /// `limit` distinct declarations in stable path/line order.
-    async fn declarations(&self, repo_id: Uuid, name: &str, limit: i64) -> Result<Vec<Hit>>;
+    async fn declarations(
+        &self,
+        repo_id: Uuid,
+        name: &str,
+        file_ids: Option<&[Uuid]>,
+        limit: i64,
+    ) -> Result<Vec<Hit>>;
 
     /// Communities ranked by cosine of `summary_embedding`; returns (community, score).
     async fn communities_by_embedding(
@@ -79,6 +85,8 @@ pub trait SearchStore: Send + Sync {
     ) -> Result<Vec<Node>>;
     /// Path lookup for file ids.
     async fn file_paths(&self, file_ids: &[Uuid]) -> Result<Vec<(Uuid, String)>>;
+    /// Indexed file identities and repo-relative paths, for literal source scope.
+    async fn repo_file_paths(&self, repo_id: Uuid) -> Result<Vec<(Uuid, String)>>;
     /// Every GraphQL SDL `Field` copy whose `metadata.qualified_name` is one of
     /// `coordinates` (`Mutation.createLab`), ordered by stable_id.
     async fn graphql_fields(&self, repo_id: Uuid, coordinates: &[String]) -> Result<Vec<Node>>;
