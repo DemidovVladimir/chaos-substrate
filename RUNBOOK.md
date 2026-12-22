@@ -72,6 +72,15 @@ versions this binary does not ship) with a message pointing at `chaos migrate --
 reset wipes everything; a full `chaos index` of each repository follows. There is no in-place
 upgrade from 0.x.
 
+### Relate backup and restore
+
+Use the published `.rl` files and the private project configurations as the
+backup payload. Retrieve and verify the encrypted archive, then restore to
+an isolated directory. The [logical snapshot verification guide](docs/restore-verification.md)
+provides the repeatable digest check and reader rehearsal for fact, code and
+history databases, including native repacking. The archived Git stamps
+identify the recovered source generation.
+
 ## Doctor
 
 `chaos doctor` prints one `OK`/`FAIL` line per check and exits 2 if any fails.
