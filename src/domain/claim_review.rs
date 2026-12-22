@@ -27,6 +27,11 @@ pub enum ClaimError {
     MissingReviewer,
     InvalidTarget,
     CaptureReviewRequired,
+    FieldEvidenceMismatch,
+    SubjectMismatch,
+    UnusedEvidence,
+    DuplicateField,
+    InvalidProposal,
 }
 
 // Remove literal Markdown bold markers while retaining original byte offsets.
@@ -99,6 +104,42 @@ pub struct Quote {
 pub struct ClaimProposal {
     pub claim: Option<String>,
     pub evidence: Vec<Quote>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClaimField {
+    pub text: String,
+    pub evidence_index: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StructuredFact {
+    pub subject: ClaimField,
+    pub property: ClaimField,
+    pub value: ClaimField,
+    pub qualifiers: Vec<ClaimField>,
+}
+
+impl StructuredFact {
+    fn fields(&self) -> impl Iterator<Item = &ClaimField> {
+        [&self.subject, &self.property, &self.value]
+            .into_iter()
+            .chain(&self.qualifiers)
+    }
+
+    fn render(&self) -> String {
+        self.fields()
+            .map(|field| field.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" — ")
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StructuredProposal {
+    pub fact: Option<StructuredFact>,
+    pub evidence: Vec<Quote>,
+    pub required_subject: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -276,6 +317,21 @@ pub fn prepare_capture(
         return Err(ClaimError::InvalidTarget);
     }
     prepare(source, proposal, Some(target.to_owned()))
+}
+
+pub fn prepare_structured_capture(
+    source: &ClaimSource,
+    proposal: &StructuredProposal,
+    target: &str,
+) -> Result<PreparedClaim, ClaimError> {
+    prepare_capture(
+        source,
+        &ClaimProposal {
+            claim: proposal.fact.as_ref().map(StructuredFact::render),
+            evidence: proposal.evidence.clone(),
+        },
+        target,
+    )
 }
 
 /// Evaluate one explicitly chosen capture assessment for human review. The
@@ -741,5 +797,82 @@ mod tests {
             review_capture_only(&prepared, &capture),
             Ok(Disposition::Rejected)
         );
+    }
+
+    fn structured_proposal() -> StructuredProposal {
+        let field = |text: &str| ClaimField {
+            text: text.into(),
+            evidence_index: 0,
+        };
+        StructuredProposal {
+            fact: Some(StructuredFact {
+                subject: field("Cedar"),
+                property: field("limit"),
+                value: field("20 items"),
+                qualifiers: vec![field("Approved")],
+            }),
+            evidence: vec![Quote {
+                block: "L1.1".into(),
+                quote: "Approved **Cedar** limit: 20 items.".into(),
+            }],
+            required_subject: Some("Cedar".into()),
+        }
+    }
+
+    #[test]
+    fn structured_fields_require_their_own_cited_evidence() {
+        let doc = source();
+        let mut proposal = structured_proposal();
+        assert!(prepare_structured_capture(&doc, &proposal, "Cedar approved limit").is_ok());
+        proposal.fact.as_mut().unwrap().value.text = "50 items".into();
+        assert_eq!(
+            prepare_structured_capture(&doc, &proposal, "Cedar approved limit").unwrap_err(),
+            ClaimError::FieldEvidenceMismatch
+        );
+        proposal = structured_proposal();
+        proposal.fact.as_mut().unwrap().value.evidence_index = 9;
+        assert_eq!(
+            prepare_structured_capture(&doc, &proposal, "Cedar approved limit").unwrap_err(),
+            ClaimError::FieldEvidenceMismatch
+        );
+    }
+
+    #[test]
+    fn structured_subject_is_bound_to_the_requested_entity_and_all_evidence_is_used() {
+        let doc = source();
+        let mut proposal = structured_proposal();
+        proposal.fact.as_mut().unwrap().subject.text = "Approved".into();
+        assert_eq!(
+            prepare_structured_capture(&doc, &proposal, "Cedar approved limit").unwrap_err(),
+            ClaimError::SubjectMismatch
+        );
+        proposal = structured_proposal();
+        proposal.evidence.push(Quote {
+            block: "L2.1".into(),
+            quote: "Earlier draft: 50 items.".into(),
+        });
+        assert_eq!(
+            prepare_structured_capture(&doc, &proposal, "Cedar approved limit").unwrap_err(),
+            ClaimError::UnusedEvidence
+        );
+    }
+
+    #[test]
+    fn structured_target_and_field_assignment_are_part_of_review_identity() {
+        let doc = source();
+        let mut proposal = structured_proposal();
+        let a = prepare_structured_capture(&doc, &proposal, "Cedar approved limit").unwrap();
+        proposal.required_subject = None;
+        let b = prepare_structured_capture(&doc, &proposal, "Cedar approved limit").unwrap();
+        assert_ne!(a.candidate_sha256(), b.candidate_sha256());
+        let mut blank = StructuredProposal {
+            fact: None,
+            evidence: vec![],
+            required_subject: Some("Cedar".into()),
+        };
+        let a = prepare_structured_capture(&doc, &blank, "Approved current value").unwrap();
+        blank.required_subject = Some("Oak".into());
+        let b = prepare_structured_capture(&doc, &blank, "Approved current value").unwrap();
+        assert_ne!(a.candidate_sha256(), b.candidate_sha256());
     }
 }
