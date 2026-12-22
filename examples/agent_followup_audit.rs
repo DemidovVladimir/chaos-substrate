@@ -58,6 +58,7 @@ struct Evidence {
 struct Excerpt {
     path: String,
     code: String,
+    lines: Option<[usize; 2]>,
 }
 #[derive(Debug, Deserialize)]
 struct Answer {
@@ -68,6 +69,7 @@ struct Answer {
 struct Citation {
     path: String,
     quote: String,
+    lines: Option<[usize; 2]>,
 }
 #[derive(Debug, Serialize)]
 struct Audit {
@@ -77,15 +79,62 @@ struct Audit {
     status: Option<String>,
     calls: usize,
     invalid_citations: usize,
+    valid_source_references: usize,
     first_target_markers: Vec<bool>,
     retrieved_target_markers: Vec<bool>,
     cited_target_excerpts: Vec<bool>,
     exact_quoted_target_markers: Vec<bool>,
+    target_line_citations: Vec<bool>,
     valid_absence_warning_citations: usize,
     calls_after_explicit_missing: usize,
     calls_after_complete_first: usize,
     invalid_scope_calls: usize,
 }
+/// Target line coverage is stricter than an arbitrary quote from the same excerpt.
+/// Remove the generated context header before comparing byte positions.
+fn cites_target_line(target: &Target, citation: &Citation, excerpt: &Excerpt) -> bool {
+    if target.path != excerpt.path
+        || citation.path != excerpt.path
+        || target.marker.is_empty()
+        || citation.quote.trim().is_empty()
+    {
+        return false;
+    }
+    let code = excerpt.code.as_str();
+    let body = if code.starts_with("// file: ") {
+        const HEADER_PREFIXES: [&str; 9] = [
+            "// file:",
+            "// in:",
+            "// module:",
+            "// kind:",
+            "// abi:",
+            "// uses:",
+            "// calls:",
+            "// doc:",
+            "// part ",
+        ];
+        let header_len: usize = code
+            .split_inclusive('\n')
+            .take_while(|line| {
+                HEADER_PREFIXES
+                    .iter()
+                    .any(|prefix| line.starts_with(prefix))
+            })
+            .map(str::len)
+            .sum();
+        &code[header_len..]
+    } else {
+        code
+    };
+    body.match_indices(&target.marker).any(|(start, marker)| {
+        let end = start + marker.len();
+        let line_start = body[..start].rfind('\n').map_or(0, |n| n + 1);
+        let line_end = body[end..].find('\n').map_or(body.len(), |n| end + n);
+        body.match_indices(&citation.quote)
+            .any(|(offset, quote)| offset < line_end && offset + quote.len() > line_start)
+    })
+}
+
 fn audit(case: &Case, trace: &Trace) -> Audit {
     let first = trace.calls.first().and_then(|c| c.answer.as_ref());
     let evidence: Vec<_> = trace
@@ -101,18 +150,35 @@ fn audit(case: &Case, trace: &Trace) -> Audit {
     let present = |target: &Target, excerpt: &Excerpt| {
         target.path == excerpt.path && excerpt.code.contains(&target.marker)
     };
-    let supports = |citation: &Citation, excerpt: &Excerpt| {
+    let matches_range = |citation: &Citation, excerpt: &Excerpt| {
         citation.path == excerpt.path
-            && !citation.quote.trim().is_empty()
-            && excerpt.code.contains(&citation.quote)
+            && citation
+                .lines
+                .is_some_and(|[start, end]| start > 0 && start <= end)
+            && citation.lines == excerpt.lines
+    };
+    let supports = |citation: &Citation, excerpt: &Excerpt| {
+        if citation.path != excerpt.path
+            || (citation.lines.is_some() && !matches_range(citation, excerpt))
+        {
+            return false;
+        }
+        if citation.quote.trim().is_empty() {
+            return matches_range(citation, excerpt);
+        }
+        excerpt.code.contains(&citation.quote)
     };
     let absence_warning = |citation: &Citation| {
         trace.answer.as_ref().is_some_and(|a| a.status == "absent")
             && !citation.quote.trim().is_empty()
+            && citation.lines.is_none_or(|lines| lines == [0, 0])
             && evidence.iter().any(|e| {
-                e.warnings
-                    .iter()
-                    .any(|w| w.contains(&citation.path) && w.contains(&citation.quote))
+                e.warnings.iter().any(|w| {
+                    w.starts_with(&format!(
+                        "Indexed source {} was not found in this repository.",
+                        citation.path
+                    )) && w.contains(&citation.quote)
+                })
             })
     };
     let invalid_citations = citations
@@ -158,6 +224,10 @@ fn audit(case: &Case, trace: &Trace) -> Audit {
         status: trace.answer.as_ref().map(|a| a.status.clone()),
         calls: trace.calls.len(),
         invalid_citations,
+        valid_source_references: citations
+            .iter()
+            .filter(|c| c.quote.trim().is_empty() && excerpts.iter().any(|e| matches_range(c, e)))
+            .count(),
         first_target_markers,
         retrieved_target_markers: case
             .targets
@@ -171,6 +241,17 @@ fn audit(case: &Case, trace: &Trace) -> Audit {
                 excerpts
                     .iter()
                     .any(|e| present(t, e) && citations.iter().any(|c| supports(c, e)))
+            })
+            .collect(),
+        target_line_citations: case
+            .targets
+            .iter()
+            .map(|target| {
+                citations.iter().any(|citation| {
+                    excerpts.iter().any(|excerpt| {
+                        supports(citation, excerpt) && cites_target_line(target, citation, excerpt)
+                    })
+                })
             })
             .collect(),
         exact_quoted_target_markers: case
@@ -260,5 +341,84 @@ mod tests {
         assert_eq!(result.first_target_markers, vec![false]);
         assert_eq!(result.cited_target_excerpts, vec![true]);
         assert_eq!(result.invalid_citations, 0);
+    }
+    #[test]
+    fn target_line_citation_distinguishes_a_short_guard_quote_from_a_header() {
+        let mut trace = Trace {
+            id: "q".into(), dataset: "synthetic".into(),
+            calls: vec![call("What is the limit?", json!([{"path":"src/a.rs","code":"// doc: The limit is configurable.\nlet limit = 7;\nreturn limit;"}]), json!([]))],
+            answer: Some(serde_json::from_value(json!({"status":"answered","citations":[{"path":"src/a.rs","quote":"The limit is configurable."}]})).unwrap()),
+        };
+        let result = audit(&case("supported"), &trace);
+        assert_eq!(result.cited_target_excerpts, vec![true]);
+        assert_eq!(result.target_line_citations, vec![false]);
+        trace.answer.as_mut().unwrap().citations[0].quote = "= 7;".into();
+        let result = audit(&case("supported"), &trace);
+        assert_eq!(result.exact_quoted_target_markers, vec![false]);
+        assert_eq!(result.target_line_citations, vec![true]);
+    }
+
+    #[test]
+    fn only_an_explicit_missing_source_warning_supports_an_absence_citation() {
+        let trace = Trace {
+            id: "q".into(), dataset: "synthetic".into(),
+            calls: vec![call("What is the limit?", json!([]), json!(["Source follow-up: src/a.rs has more evidence."]))],
+            answer: Some(serde_json::from_value(json!({"status":"absent","citations":[{"path":"src/a.rs","quote":"has more evidence"}]})).unwrap()),
+        };
+        let result = audit(&case("missing"), &trace);
+        assert_eq!(result.valid_absence_warning_citations, 0);
+        assert_eq!(result.invalid_citations, 1);
+    }
+    #[test]
+    fn target_in_generated_header_does_not_count_as_body_evidence() {
+        let target = Target {
+            path: "src/a.rs".into(),
+            marker: "limit = 7".into(),
+        };
+        let citation = Citation {
+            path: "src/a.rs".into(),
+            quote: "limit = 7".into(),
+            lines: None,
+        };
+        let excerpt = Excerpt {
+            path: "src/a.rs".into(),
+            code: "// file: src/a.rs (rust) L1-4\n// doc: limit = 7\nfn unrelated() {}".into(),
+            lines: None,
+        };
+        assert!(!cites_target_line(&target, &citation, &excerpt));
+    }
+    #[test]
+    fn exact_missing_path_cites_its_warning_and_rejects_a_suffix() {
+        let mut trace = Trace {
+            id: "q".into(), dataset: "synthetic".into(),
+            calls: vec![call("What is the limit?", json!([]), json!(["Indexed source nested/src/a.rs was not found in this repository. No evidence from that file."]))],
+            answer: Some(serde_json::from_value(json!({"status":"absent","citations":[{"path":"src/a.rs","quote":"was not found in this repository"}]})).unwrap()),
+        };
+        assert_eq!(audit(&case("missing"), &trace).invalid_citations, 1);
+        trace.answer.as_mut().unwrap().citations[0].path = "nested/src/a.rs".into();
+        assert_eq!(
+            audit(&case("missing"), &trace).valid_absence_warning_citations,
+            1
+        );
+    }
+    #[test]
+    fn exact_returned_ranges_are_valid_references_and_do_not_claim_quote_precision() {
+        let mut trace = Trace {
+            id: "q".into(), dataset: "synthetic".into(),
+            calls: vec![call("What is the limit?", json!([{"path":"src/a.rs","code":"let limit = 7;","lines":[10,10]}]), json!([]))],
+            answer: Some(serde_json::from_value(json!({"status":"answered","citations":[{"path":"src/a.rs","lines":[10,10],"quote":""}]})).unwrap()),
+        };
+        let result = audit(&case("supported"), &trace);
+        assert_eq!(result.invalid_citations, 0);
+        assert_eq!(result.valid_source_references, 1);
+        assert_eq!(result.cited_target_excerpts, vec![true]);
+        assert_eq!(result.target_line_citations, vec![false]);
+        assert_eq!(result.exact_quoted_target_markers, vec![false]);
+        let citation = &mut trace.answer.as_mut().unwrap().citations[0];
+        citation.lines = Some([10, 11]);
+        citation.quote = "limit = 7".into();
+        let result = audit(&case("supported"), &trace);
+        assert_eq!(result.invalid_citations, 1);
+        assert_eq!(result.target_line_citations, vec![false]);
     }
 }
