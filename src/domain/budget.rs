@@ -285,4 +285,22 @@ mod tests {
         let c = clip_at_line("é\nééé", 3);
         assert_eq!(c, "é");
     }
+    #[test]
+    fn focused_window_keeps_distinct_literal_definition_among_later_guard_lines() {
+        let mut body = String::new();
+        for line in 0..56 {
+            body.push_str(&format!(
+                "score = score + {line}; // check bond escrow settlement pool sequence {line}\n"
+            ));
+            if line == 2 {
+                body.push_str("uint256 maxBond = 480 ether;\n");
+            }
+            if line == 54 {
+                body.push_str("require(score < maxBond, \"Window expired\");\n");
+            }
+        }
+        let window = focus_window(&body, "Quel est le plafond du dépôt de garantie?", 2200);
+        assert!(window.text.contains("maxBond = 480 ether"));
+        assert!(window.text.len() <= 2200);
+    }
 }
