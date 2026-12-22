@@ -1690,6 +1690,64 @@ mod tests {
         assert_eq!(selected, HashSet::from([id(12), id(13)]));
     }
 
+    #[tokio::test]
+    async fn named_file_parts_recover_preceding_implementation_guard_without_prioritizing_interface(
+    ) {
+        let path = "src/order-approval-workflow.ts";
+        let mut header = hit(chunk(30, Some(300), 100, 2400), 1.0);
+        header.path = path.into();
+        header.chunk.kind = ChunkKind::FileHead;
+        let mut signature = hit(chunk(31, Some(301), 100, 100), 0.99);
+        signature.path = path.into();
+        signature.chunk.body = "checkAllowed(actor: string): Promise<boolean>".into();
+        let mut later = hit(chunk(32, Some(302), 100, 400), 0.83);
+        later.path = path.into();
+        later.chunk.kind = ChunkKind::Part;
+        later.chunk.line_start = Some(20);
+        later.chunk.line_end = Some(29);
+        later.chunk.body = "write_order();".into();
+        let mut earlier = chunk(33, Some(302), 100, 300);
+        earlier.kind = ChunkKind::Part;
+        earlier.line_start = Some(10);
+        earlier.line_end = Some(19);
+        earlier.body = "if (!allowed()) return denied();".into();
+        let script = Script {
+            semantic: vec![header.clone(), signature.clone(), later.clone()],
+            keyword: vec![header, signature, later],
+            nodes: vec![
+                node(300, 100, NodeKind::File, "workflow"),
+                node(301, 100, NodeKind::Method, "Gate::checkAllowed"),
+                node(302, 100, NodeKind::Function, "handleOrder"),
+                node(303, 100, NodeKind::Interface, "Gate"),
+            ],
+            edges: vec![edge(401, 303, 301, EdgeKind::Contains, 1.0)],
+            expansion: vec![earlier],
+            ..Default::default()
+        };
+        let answer = run(
+            &script,
+            &MemPages::default(),
+            FeatureRequest {
+                budget_tokens: MIN_BUDGET,
+                persist: false,
+                ..FeatureRequest::new(
+                    "How does the order approval workflow decide permission before writing?",
+                )
+            },
+        )
+        .await;
+        assert_eq!(answer.excerpts[0].symbol, "handleOrder");
+        assert!(answer
+            .excerpts
+            .iter()
+            .any(|e| e.code.contains("if (!allowed()) return denied();") && !e.code_truncated));
+        assert!(answer
+            .excerpts
+            .iter()
+            .filter(|e| e.symbol == "Gate::checkAllowed")
+            .all(|e| !e.why.contains(&"file")));
+    }
+
     #[async_trait]
     impl CommunityStore for Script {
         async fn replace_communities(
