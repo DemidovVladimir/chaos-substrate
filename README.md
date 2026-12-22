@@ -83,6 +83,9 @@ Existing PostgreSQL configuration files remain supported for migration compariso
 
 ## The six code tools
 
+See [source-qualified feature retrieval](docs/source-scope.md) for exact source paths,
+ambiguous filenames, and implementation evidence under a fixed token budget.
+
 Every tool is a CLI subcommand (`chaos <name>`) and an MCP tool (`chaos_<name>`) with the same
 arguments. `--repo` takes an alias from `chaos.toml` or a path; it defaults to the current
 directory.

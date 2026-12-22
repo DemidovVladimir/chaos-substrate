@@ -925,9 +925,9 @@ pub fn agent_guide() -> String {
     }
     s.push_str(
         "Workflow:\n\
-         1. `index` a repository once (needs Postgres + a real embedder; `doctor` checks both).\n\
+         1. `index` a repository once (needs the configured code store and a real embedder; `doctor` checks both).\n\
          2. After every edit, commit, pull or checkout run `add` — it re-reads only the git delta since the last stamped run.\n\
-         3. Ask `feature \"<question>\"` to answer from the index; read the returned excerpts instead of source files. To follow a GraphQL field, name it (`Mutation.createLab`) or pass `entry` (CLI `--entry`).\n\
+         3. Ask `feature \"<question>\"` to answer from the index; read the returned excerpts instead of source files. To follow a GraphQL field, name it (`Mutation.createLab`) or pass `entry` (CLI `--entry`). Name a literal source filename or exact repository-relative path to constrain source evidence. Qualify duplicate filenames and ask for clarification on unqualified ambiguous entities.\n\
          4. `compose` writes the clickable feature website (index with the entry points + one page per feature, hash-gated); `--all-repos` adds the project hub.\n\
          5. `correlations` links features across the repos listed in chaos.toml (package_dep / http_route / graphql_field / contract_abi).\n\
          6. `reindex` re-reads that delta plus the files that import or reference it; a no-op when HEAD is the stamp and nothing is uncommitted; `--force` for a full run. After upgrading Chaos, `reindex --force` every repo: the delta never re-extracts files whose content did not change.\n",

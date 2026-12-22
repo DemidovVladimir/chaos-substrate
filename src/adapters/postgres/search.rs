@@ -152,7 +152,13 @@ impl SearchStore for Postgres {
         rows.iter().map(row_to_hit).collect()
     }
 
-    async fn declarations(&self, repo_id: Uuid, name: &str, limit: i64) -> Result<Vec<Hit>> {
+    async fn declarations(
+        &self,
+        repo_id: Uuid,
+        name: &str,
+        file_ids: Option<&[Uuid]>,
+        limit: i64,
+    ) -> Result<Vec<Hit>> {
         let kinds: Vec<_> = DECLARATION_KINDS.iter().map(|k| k.as_str()).collect();
         let rows = sqlx::query(&format!(
             r#"
@@ -167,13 +173,15 @@ impl SearchStore for Postgres {
             ) c on true
             join files f on f.id = c.file_id
             where n.repo_id = $1 and n.name = $2 and n.kind = any($3)
+              and ($4::uuid[] is null or n.file_id = any($4))
             order by lower(f.path) collate "C", f.path collate "C" desc, c.line_start, c.id
-            limit $4
+            limit $5
             "#
         ))
         .bind(repo_id)
         .bind(name)
         .bind(kinds)
+        .bind(file_ids)
         .bind(limit)
         .fetch_all(&self.pool)
         .await?;
@@ -284,6 +292,14 @@ impl SearchStore for Postgres {
     async fn file_paths(&self, file_ids: &[Uuid]) -> Result<Vec<(Uuid, String)>> {
         let rows = sqlx::query("select id, path from files where id = any($1) order by path")
             .bind(file_ids)
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows.iter().map(|r| (r.get("id"), r.get("path"))).collect())
+    }
+
+    async fn repo_file_paths(&self, repo_id: Uuid) -> Result<Vec<(Uuid, String)>> {
+        let rows = sqlx::query("select id, path from files where repo_id = $1 order by path, id")
+            .bind(repo_id)
             .fetch_all(&self.pool)
             .await?;
         Ok(rows.iter().map(|r| (r.get("id"), r.get("path"))).collect())

@@ -44,6 +44,9 @@ A project is a `chaos.toml` next to the repos: `name` + `[[repos]]` with `alias`
 
 `doctor` -> `migrate` -> `index` once -> `add` after edits -> `feature` to answer (read the
 returned excerpts, not files) -> `compose` -> `correlations`. Cached pages: do not re-read.
+For a specific source, name its exact repository-relative path. Use returned paths and
+implementation excerpts to distinguish alternatives. If the entity or filename is ambiguous,
+ask for scope or provide clearly identified alternatives. See [source-qualified retrieval](docs/source-scope.md).
 After an upgrade that changes extraction, `reindex --force` every repo (the delta skips unchanged files).
 Bump `INDEXABLE_RULES_VERSION` (`src/domain/model.rs`) with any change to which paths are indexable.
 Validate: `cargo fmt --check && cargo test && cargo clippy --all-targets -- -D warnings`.

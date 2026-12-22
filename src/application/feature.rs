@@ -8,9 +8,9 @@
 //! its share of the budget → when no GraphQL entry is anchored, find matching
 //! code declarations for explicit identifiers → fused chunk
 //! retrieval: independent semantic, keyword and literal candidates over the
-//! whole repository → the GraphQL entry or exact declarations
-//! lead the excerpts; an explicitly named multiword file can lead with its
-//! highest-ranked implementation chunk → 1-hop graph expansion
+//! repository or an explicit indexed source scope → the GraphQL entry or
+//! exact declarations lead the excerpts; named files prioritize a bounded
+//! group of implementation chunks → 1-hop graph expansion
 //! of the top hits (minus the anchor's own edges) → env-var / HTTP-route
 //! surfaces of the involved files → pack the rest under what the anchor left
 //! of the token budget (`tokens_used` counts the anchor too) → optionally
@@ -21,7 +21,7 @@ use super::graphql_entry::{self, EntryTrace, ENTRY_BUDGET_SHARE};
 use crate::domain::budget::{self, ExcerptMode, Item};
 use crate::domain::fusion::{self, Candidate, Channel};
 use crate::domain::hash;
-use crate::domain::model::{Chunk, Edge, EdgeKind, Node, NodeKind, Repo};
+use crate::domain::model::{Chunk, ChunkKind, Edge, EdgeKind, Language, Node, NodeKind, Repo};
 use crate::domain::provenance::{source, Breadcrumb};
 use crate::ports::community_store::CommunityStore;
 use crate::ports::embedder::Embedder;
@@ -47,6 +47,7 @@ const LITERAL_TOTAL: usize = 20;
 const DECLARATION_TERMS: usize = 4;
 const DECLARATION_CANDIDATES: i64 = 16;
 const DECLARATIONS_PER_TERM: usize = 3;
+const FILE_BODIES_PER_FILE: usize = 3;
 const FUSE_LIMIT: usize = 30;
 const EXPAND_TOP: usize = 8;
 const EXPAND_MAX_CHUNKS: usize = 10;
@@ -239,11 +240,15 @@ async fn exact_declarations(
     search: &dyn SearchStore,
     repo: &Repo,
     terms: &[&str],
+    file_ids: Option<&[Uuid]>,
 ) -> Result<Vec<Hit>> {
+    if file_ids.is_some_and(<[Uuid]>::is_empty) {
+        return Ok(Vec::new());
+    }
     let mut matches = Vec::new();
     for name in terms {
         let mut hits = search
-            .declarations(repo.id, name, DECLARATION_CANDIDATES)
+            .declarations(repo.id, name, file_ids, DECLARATION_CANDIDATES)
             .await
             .with_context(|| format!("declaration lookup for {name}"))?;
         // Retain distinct namesakes, preferring source definitions ahead of
@@ -260,6 +265,134 @@ async fn exact_declarations(
         .map(|(_, hit)| hit)
         .filter(|hit| seen.insert(hit.chunk.id))
         .collect())
+}
+
+#[derive(Debug, PartialEq, Eq, Hash)]
+struct SourceTerm {
+    path: String,
+    exact: bool,
+    explicit: bool,
+}
+
+/// Recognize literal filenames and repository-relative paths, including
+/// backticked paths with spaces. Names without an extension remain ordinary
+/// retrieval terms, and GraphQL coordinates are not source paths.
+fn source_terms(question: &str, root: &Path) -> Vec<SourceTerm> {
+    let mut tokens = Vec::new();
+    for (i, part) in question.split('`').enumerate() {
+        if i % 2 == 1 {
+            tokens.push((part.trim(), true));
+        } else {
+            tokens.extend(question_terms(part).map(|token| (token, false)));
+        }
+    }
+    let mut seen = HashSet::new();
+    tokens
+        .into_iter()
+        .filter_map(|(token, quoted)| {
+            let token = token
+                .trim_matches(['<', '>', '"', '\''])
+                .trim_end_matches(['.', ':']);
+            let token = token
+                .rsplit_once(':')
+                .filter(|(_, line)| !line.is_empty() && line.bytes().all(|b| b.is_ascii_digit()))
+                .map(|(path, _)| path)
+                .unwrap_or(token);
+            if token.contains("://")
+                || token.contains("::")
+                || !token.contains('.')
+                || Language::from_path(token).is_none()
+            {
+                return None;
+            }
+            let normalized = token.replace('\\', "/");
+            let path = Path::new(&normalized);
+            let exact = normalized.contains('/');
+            let relative = if path.is_absolute() {
+                path.strip_prefix(root).unwrap_or(path)
+            } else {
+                path
+            };
+            let term = SourceTerm {
+                path: relative
+                    .components()
+                    .collect::<PathBuf>()
+                    .to_string_lossy()
+                    .trim_start_matches("./")
+                    .replace('\\', "/"),
+                exact,
+                explicit: exact || quoted,
+            };
+            seen.insert((term.path.clone(), term.exact, term.explicit))
+                .then_some(term)
+        })
+        .collect()
+}
+
+struct SourceScope {
+    ids: Vec<Uuid>,
+    paths: Vec<String>,
+    warnings: Vec<String>,
+}
+
+async fn resolve_source_scope(
+    search: &dyn SearchStore,
+    repo: &Repo,
+    root: &Path,
+    question: &str,
+) -> Result<Option<SourceScope>> {
+    let terms = source_terms(question, root);
+    if terms.is_empty() {
+        return Ok(None);
+    }
+    let files = search
+        .repo_file_paths(repo.id)
+        .await
+        .context("indexed source paths")?;
+    let mut selected = BTreeMap::new();
+    let mut warnings = Vec::new();
+    for term in terms {
+        let matches: Vec<_> = files
+            .iter()
+            .filter(|(_, path)| {
+                if term.exact {
+                    path == &term.path
+                } else {
+                    Path::new(path).file_name().and_then(|p| p.to_str()) == Some(term.path.as_str())
+                }
+            })
+            .collect();
+        if matches.is_empty() {
+            if term.explicit {
+                warnings.push(format!(
+                    "Indexed source {} was not found in this repository. No evidence from that file.",
+                    term.path
+                ));
+            }
+        } else if matches.len() > 1 {
+            let examples = matches
+                .iter()
+                .take(8)
+                .map(|(_, path)| path.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            warnings.push(format!("Ambiguous filename {} matches {} indexed paths ({}). Qualify the repository-relative path.", term.path, matches.len(), examples));
+        }
+        selected.extend(matches.into_iter().map(|(id, path)| (path.clone(), *id)));
+    }
+    // Names such as Node.js can be ordinary technology terms. Only an
+    // indexed basename, explicit path, or backticked missing filename scopes.
+    if selected.is_empty() && warnings.is_empty() {
+        return Ok(None);
+    }
+    warnings.sort();
+    warnings.dedup();
+    let (paths, ids) = selected.into_iter().unzip();
+    Ok(Some(SourceScope {
+        ids,
+        paths,
+        warnings,
+    }))
 }
 
 pub(crate) fn looks_like_identifier(tok: &str) -> bool {
@@ -349,19 +482,33 @@ fn file_words(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// Preserve the best retrieved implementation for each explicitly named
-/// multiword file. A file header can outrank its own function because it
-/// repeats the filename in every contextual header. Match the complete stem
-/// as adjacent words, and keep the original fused order within each group.
+fn named_source(words: &[String], path: &str, explicit: bool) -> bool {
+    if explicit {
+        return true;
+    }
+    Path::new(path)
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .is_some_and(|stem| {
+            let stem = file_words(stem);
+            stem.len() >= 3 && words.windows(stem.len()).any(|window| window == stem)
+        })
+}
+
+/// Give a bounded group of retrieved implementation bodies priority for named
+/// files, including relevant parts of the same large function. File headers
+/// and one-line signature-shaped declarations remain ordinary evidence.
 fn prioritize_named_file_bodies(
     question: &str,
     fused: &mut [fusion::Fused],
     hits: &HashMap<Uuid, Hit>,
     nodes: &HashMap<Uuid, Node>,
+    explicit: bool,
+    interface_members: &HashSet<Uuid>,
 ) -> HashSet<Uuid> {
     let words = file_words(question);
-    let mut files = HashSet::new();
-    let mut preferred = HashSet::new();
+    let mut files: HashMap<&str, usize> = HashMap::new();
+    let mut preferred: HashMap<Uuid, usize> = HashMap::new();
     for item in fused.iter() {
         let Some(hit) = hits.get(&item.key) else {
             continue;
@@ -369,29 +516,94 @@ fn prioritize_named_file_bodies(
         let Some(node) = hit.chunk.node_id.and_then(|id| nodes.get(&id)) else {
             continue;
         };
+        if interface_members.contains(&node.id) {
+            continue;
+        }
+        let body = hit.chunk.body.trim();
         if !matches!(
             node.kind,
             NodeKind::Function | NodeKind::Method | NodeKind::Resolver
-        ) || hit.chunk.body.is_empty()
+        ) || body.is_empty()
+            || (hit.chunk.kind == ChunkKind::Unit
+                && body.lines().count() == 1
+                && body.ends_with(';')
+                && !body.contains('{')
+                && !body.contains("=>"))
         {
             continue;
         }
-        let Some(stem) = Path::new(&hit.path)
-            .file_stem()
-            .and_then(|name| name.to_str())
-        else {
-            continue;
-        };
-        let stem = file_words(stem);
-        if stem.len() >= 3
-            && words.windows(stem.len()).any(|window| window == stem)
-            && files.insert(&hit.path)
-        {
-            preferred.insert(item.key);
+        if named_source(&words, &hit.path, explicit) {
+            let rank = files.entry(&hit.path).or_default();
+            if *rank < FILE_BODIES_PER_FILE {
+                preferred.insert(item.key, *rank);
+                *rank += 1;
+            }
         }
     }
-    fused.sort_by_key(|item| !preferred.contains(&item.key));
+    if explicit {
+        // A scoped document or declaration-only file should still contribute
+        // its highest ranked body, including when a basename is ambiguous.
+        for item in fused.iter() {
+            let Some(hit) = hits.get(&item.key) else {
+                continue;
+            };
+            if !files.contains_key(hit.path.as_str())
+                && hit.chunk.kind != ChunkKind::FileHead
+                && !hit.chunk.body.trim().is_empty()
+            {
+                files.insert(&hit.path, 1);
+                preferred.insert(item.key, 0);
+            }
+        }
+        for item in fused.iter() {
+            let Some(hit) = hits.get(&item.key) else {
+                continue;
+            };
+            if !files.contains_key(hit.path.as_str()) {
+                files.insert(&hit.path, 1);
+                preferred.insert(item.key, 0);
+            }
+        }
+    }
+    // First body of every selected file, then the following bodies in rank order.
+    fused.sort_by_key(|item| {
+        preferred
+            .get(&item.key)
+            .copied()
+            .unwrap_or(FILE_BODIES_PER_FILE)
+    });
+    preferred.into_keys().collect()
+}
+
+/// Include the immediately preceding part of an explicitly prioritized
+/// implementation. That source may contain the check guarding the selected
+/// operation. Use already indexed chunks from the same node and file.
+fn preceding_file_parts(
+    preferred: &HashSet<Uuid>,
+    hits: &HashMap<Uuid, Hit>,
+    chunks: &[Chunk],
+) -> HashMap<Uuid, Chunk> {
     preferred
+        .iter()
+        .filter_map(|key| {
+            let current = &hits.get(key)?.chunk;
+            let start = current.line_start?;
+            if current.kind != ChunkKind::Part || current.node_id.is_none() {
+                return None;
+            }
+            let previous = chunks
+                .iter()
+                .filter(|chunk| {
+                    chunk.kind == ChunkKind::Part
+                        && chunk.node_id == current.node_id
+                        && chunk.file_id == current.file_id
+                        && chunk.line_start.is_some_and(|line| line < start)
+                        && chunk.line_end.is_some_and(|line| line <= start)
+                })
+                .max_by_key(|chunk| (chunk.line_end, chunk.line_start, chunk.id));
+            previous.map(|chunk| (*key, chunk.clone()))
+        })
+        .collect()
 }
 
 async fn retrieve(
@@ -400,9 +612,17 @@ async fn retrieve(
     question: &str,
     embedding: &[f32],
     model: &crate::domain::model::ModelRef,
+    file_ids: Option<&[Uuid]>,
 ) -> Result<Candidates> {
     let mut hit_by_chunk: HashMap<Uuid, Hit> = HashMap::new();
     let mut counts = BTreeMap::new();
+    if file_ids.is_some_and(<[Uuid]>::is_empty) {
+        return Ok(Candidates {
+            hit_by_chunk,
+            channels: vec![],
+            counts,
+        });
+    }
     let mut to_candidates = |hits: Vec<Hit>, channel: Channel| -> Vec<Candidate> {
         let mut out = Vec::with_capacity(hits.len());
         for h in hits {
@@ -417,8 +637,8 @@ async fn retrieve(
         out
     };
 
-    // Each channel searches the whole repository independently. Communities
-    // provide context without excluding source evidence in other features.
+    // Each channel searches independently, respecting an explicit source scope.
+    // Without it, communities cannot exclude evidence elsewhere in the repo.
     let terms = literal_terms(question);
     let mut literal_hits: Vec<Hit> = Vec::new();
     if !terms.is_empty() {
@@ -426,7 +646,7 @@ async fn retrieve(
         for term in &terms {
             literal_hits.extend(
                 deps.search
-                    .literal(repo.id, term, None, per_term)
+                    .literal(repo.id, term, file_ids, per_term)
                     .await
                     .with_context(|| format!("literal search for {term}"))?,
             );
@@ -442,13 +662,13 @@ async fn retrieve(
     }
     let semantic = deps
         .search
-        .semantic(repo.id, model, embedding, None, SEMANTIC_LIMIT)
+        .semantic(repo.id, model, embedding, file_ids, SEMANTIC_LIMIT)
         .await
         .context("semantic search")?;
     let semantic = to_candidates(semantic, Channel::Semantic);
     let keyword = deps
         .search
-        .keyword(repo.id, question, None, KEYWORD_LIMIT)
+        .keyword(repo.id, question, file_ids, KEYWORD_LIMIT)
         .await
         .context("keyword search")?;
     let keyword = to_candidates(keyword, Channel::Keyword);
@@ -596,13 +816,38 @@ pub async fn feature(
             .with_locator("nodes.metadata.qualified_name"),
         );
     }
+    let source_scope = if entry.is_none() && req.entry.is_none() {
+        resolve_source_scope(deps.search, repo, root, &question).await?
+    } else {
+        None
+    };
+    let scoped_files = source_scope.as_ref().map(|scope| scope.ids.as_slice());
+    if let Some(scope) = &source_scope {
+        warnings.extend(scope.warnings.iter().cloned());
+        // Community summaries may discuss other files. An explicit source
+        // request uses its own excerpts and leaves the unused summary budget
+        // available to those excerpts.
+        features.retain(|feature| feature.files.iter().any(|path| scope.paths.contains(path)));
+        for feature in &mut features {
+            feature.summary.clear();
+            feature.files.retain(|path| scope.paths.contains(path));
+        }
+        provenance.push(
+            Breadcrumb::new(
+                source::CODE_INDEX,
+                "source-scope",
+                format!("matched {} indexed source files", scope.ids.len()),
+            )
+            .with_locator("files.path"),
+        );
+    }
     // GraphQL retains its established behavior. Without an entry, an
     // explicit code identifier can anchor an exact graph declaration.
     let (anchor_hits, anchor_kind) = if entry.is_some() || req.entry.is_some() {
         (entry_hits, "entry")
     } else {
         let terms = declaration_terms(&question);
-        let hits = exact_declarations(deps.search, repo, &terms).await?;
+        let hits = exact_declarations(deps.search, repo, &terms, scoped_files).await?;
         if !terms.is_empty() {
             provenance.push(
                 Breadcrumb::new(source::GRAPH, "declaration",
@@ -617,18 +862,23 @@ pub async fn feature(
     };
 
     // --- fused retrieval ---------------------------------------------------
-    let cands = retrieve(&deps, repo, &question, &embedding, &model).await?;
+    let cands = retrieve(&deps, repo, &question, &embedding, &model, scoped_files).await?;
     let mut fused = fusion::fuse(cands.channels, FUSE_LIMIT);
     provenance.push(
         Breadcrumb::new(
             source::CODE_INDEX,
             "hybrid",
             format!(
-                "semantic {} / keyword {} / literal {} hits fused to {} across the whole repository (weights 1.0/0.6/0.4)",
+                "semantic {} / keyword {} / literal {} hits fused to {} {} (weights 1.0/0.6/0.4)",
                 cands.counts.get("semantic").copied().unwrap_or(0),
                 cands.counts.get("keyword").copied().unwrap_or(0),
                 cands.counts.get("literal").copied().unwrap_or(0),
                 fused.len(),
+                if source_scope.is_some() {
+                    "within the specified indexed sources"
+                } else {
+                    "across the whole repository"
+                },
             ),
         )
         .with_locator("chunks"),
@@ -657,15 +907,47 @@ pub async fn feature(
         v.sort();
         v
     };
-    let mut edges: Vec<Edge> = if seed_nodes.is_empty() {
+    let seed_set: HashSet<Uuid> = seed_nodes.iter().copied().collect();
+    let named_nodes: BTreeSet<Uuid> = if anchor_hits.is_empty() {
+        let words = file_words(&question);
+        fused
+            .iter()
+            .filter_map(|candidate| hit_by_chunk.get(&candidate.key))
+            .filter(|hit| {
+                hit.chunk.kind != ChunkKind::FileHead
+                    && named_source(&words, &hit.path, source_scope.is_some())
+            })
+            .filter_map(|hit| hit.chunk.node_id)
+            .collect()
+    } else {
+        BTreeSet::new()
+    };
+    let edge_lookup: Vec<Uuid> = seed_nodes
+        .iter()
+        .copied()
+        .chain(named_nodes.iter().copied())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let mut edges: Vec<Edge> = if edge_lookup.is_empty() {
         Vec::new()
     } else {
         deps.search
-            .edges_for_nodes(repo.id, &seed_nodes)
+            .edges_for_nodes(repo.id, &edge_lookup)
             .await
             .context("edges for nodes")?
     };
-    edges.retain(|e| e.kind != EdgeKind::Contains);
+    let containers: Vec<_> = edges
+        .iter()
+        .filter(|edge| {
+            edge.kind == EdgeKind::Contains && named_nodes.contains(&edge.target_node_id)
+        })
+        .map(|edge| (edge.source_node_id, edge.target_node_id))
+        .collect();
+    edges.retain(|e| {
+        e.kind != EdgeKind::Contains
+            && (seed_set.contains(&e.source_node_id) || seed_set.contains(&e.target_node_id))
+    });
     edges.sort_by(|a, b| {
         (a.kind.as_str(), a.source_node_id, a.target_node_id).cmp(&(
             b.kind.as_str(),
@@ -678,8 +960,8 @@ pub async fn feature(
             && a.source_node_id == b.source_node_id
             && a.target_node_id == b.target_node_id
     });
-    let seed_set: HashSet<Uuid> = seed_nodes.iter().copied().collect();
     let mut node_ids: BTreeSet<Uuid> = seed_set.iter().copied().collect();
+    node_ids.extend(containers.iter().map(|(parent, _)| *parent));
     for e in &edges {
         node_ids.insert(e.source_node_id);
         node_ids.insert(e.target_node_id);
@@ -701,6 +983,27 @@ pub async fn feature(
             .context("nodes by ids")?
     };
     let node_by_id: HashMap<Uuid, Node> = nodes.into_iter().map(|n| (n.id, n)).collect();
+    let interface_members: HashSet<Uuid> = containers
+        .iter()
+        .filter_map(|(parent, member)| {
+            node_by_id
+                .get(parent)
+                .filter(|node| node.kind == NodeKind::Interface)
+                .map(|_| *member)
+        })
+        .collect();
+    let file_bodies = if anchor_hits.is_empty() {
+        prioritize_named_file_bodies(
+            &question,
+            &mut fused,
+            &hit_by_chunk,
+            &node_by_id,
+            source_scope.is_some(),
+            &interface_members,
+        )
+    } else {
+        HashSet::new()
+    };
     let others: Vec<Uuid> = {
         let mut v: Vec<Uuid> = edges
             .iter()
@@ -717,15 +1020,37 @@ pub async fn feature(
         .map(|f| f.key)
         .chain(anchor_chunk_ids.iter().copied())
         .collect();
-    let mut expansion: Vec<Chunk> = if others.is_empty() {
+    let part_nodes = file_bodies
+        .iter()
+        .filter_map(|key| hit_by_chunk.get(key))
+        .filter(|hit| hit.chunk.kind == ChunkKind::Part)
+        .filter_map(|hit| hit.chunk.node_id);
+    let chunk_lookup: Vec<Uuid> = others
+        .iter()
+        .copied()
+        .chain(part_nodes)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let mut expansion: Vec<Chunk> = if chunk_lookup.is_empty() {
         Vec::new()
     } else {
         deps.search
-            .chunks_for_nodes(&others)
+            .chunks_for_nodes(&chunk_lookup)
             .await
             .context("chunks for nodes")?
     };
-    expansion.retain(|c| !fused_chunk_ids.contains(&c.id));
+    if let Some(files) = scoped_files {
+        expansion.retain(|chunk| chunk.file_id.is_some_and(|file| files.contains(&file)));
+    }
+    let preceding = preceding_file_parts(&file_bodies, &hit_by_chunk, &expansion);
+    let preceding_ids: HashSet<Uuid> = preceding.values().map(|chunk| chunk.id).collect();
+    let other_nodes: HashSet<Uuid> = others.iter().copied().collect();
+    expansion.retain(|c| {
+        c.node_id.is_some_and(|node| other_nodes.contains(&node))
+            && !fused_chunk_ids.contains(&c.id)
+            && !preceding_ids.contains(&c.id)
+    });
     expansion.sort_by_key(|a| a.id);
     expansion.dedup_by(|a, b| a.id == b.id);
     // Keep the expansion in edge order (deterministic), capped.
@@ -830,39 +1155,55 @@ pub async fn feature(
             }
         })
         .collect();
-    let file_bodies = if anchor_hits.is_empty() {
-        prioritize_named_file_bodies(&question, &mut fused, &hit_by_chunk, &node_by_id)
-    } else {
-        HashSet::new()
-    };
     if !file_bodies.is_empty() {
         provenance.push(Breadcrumb::new(
             source::CODE_INDEX,
             "file-body",
             format!(
-                "{} named-file implementation chunks prioritized",
-                file_bodies.len()
+                "{} named-file bodies and {} preceding implementation parts prioritized",
+                file_bodies.len(),
+                preceding_ids.len()
             ),
         ));
     }
-    raws.extend(
-        fused
-            .iter()
-            .filter(|f| !anchor_chunk_ids.contains(&f.key))
-            .filter_map(|f| {
-                let h = hit_by_chunk.get(&f.key)?;
-                let mut why: Vec<_> = f.channels.iter().map(|c| c.name()).collect();
-                if file_bodies.contains(&f.key) {
-                    why.insert(0, "file");
-                }
-                Some(Raw {
-                    chunk: h.chunk.clone(),
+    let mut emitted = anchor_chunk_ids.clone();
+    for f in &fused {
+        let Some(h) = hit_by_chunk.get(&f.key) else {
+            continue;
+        };
+        if emitted.insert(f.key) {
+            let mut why: Vec<_> = f.channels.iter().map(|c| c.name()).collect();
+            if file_bodies.contains(&f.key) {
+                why.insert(0, "file");
+            }
+            raws.push(Raw {
+                chunk: h.chunk.clone(),
+                path: Some(h.path.clone()),
+                score: f.score,
+                why,
+            });
+        }
+        if let Some(previous) = preceding.get(&f.key) {
+            if emitted.insert(previous.id) {
+                let mut why = vec!["file"];
+                let score = if let Some(ranked) =
+                    fused.iter().find(|candidate| candidate.key == previous.id)
+                {
+                    why.extend(ranked.channels.iter().map(|c| c.name()));
+                    ranked.score
+                } else {
+                    why.push("graph");
+                    graph_score
+                };
+                raws.push(Raw {
+                    chunk: previous.clone(),
                     path: Some(h.path.clone()),
-                    score: f.score,
+                    score,
                     why,
-                })
-            }),
-    );
+                });
+            }
+        }
+    }
     for c in expansion {
         let path = c.file_id.and_then(|f| path_by_file.get(&f).cloned());
         raws.push(Raw {
@@ -1047,14 +1388,18 @@ pub async fn feature(
         format!(
             "\nfile-body:{}",
             raws.iter()
-                .filter(|r| file_bodies.contains(&r.chunk.id))
+                .filter(|r| file_bodies.contains(&r.chunk.id) || preceding_ids.contains(&r.chunk.id))
                 .map(|r| r.chunk.content_hash.as_str())
                 .collect::<Vec<_>>()
                 .join("\n")
         )
     };
+    let scope_key = source_scope
+        .as_ref()
+        .map(|scope| format!("\nsource-scope:{}", scope.paths.join("\n")))
+        .unwrap_or_default();
     let content_hash = hash::sha256_hex(&format!(
-        "{question}\n{}{entry_key}{file_key}",
+        "{question}\n{}{entry_key}{file_key}{scope_key}",
         hashes.join("\n")
     ));
 
@@ -1283,7 +1628,13 @@ mod tests {
             ));
             Ok(self.literal.clone())
         }
-        async fn declarations(&self, _r: Uuid, name: &str, limit: i64) -> Result<Vec<Hit>> {
+        async fn declarations(
+            &self,
+            _r: Uuid,
+            name: &str,
+            _files: Option<&[Uuid]>,
+            limit: i64,
+        ) -> Result<Vec<Hit>> {
             self.log(format!("declarations {name} limit={limit}"));
             Ok(Vec::new())
         }
@@ -1340,6 +1691,9 @@ mod tests {
                 .cloned()
                 .collect())
         }
+        async fn repo_file_paths(&self, _repo: Uuid) -> Result<Vec<(Uuid, String)>> {
+            Ok(self.paths.clone())
+        }
         async fn graphql_fields(&self, _r: Uuid, coords: &[String]) -> Result<Vec<Node>> {
             self.log(format!("graphql_fields {}", coords.join(",")));
             Ok(self
@@ -1368,6 +1722,155 @@ mod tests {
                 .cloned()
                 .collect())
         }
+    }
+
+    #[test]
+    fn source_terms_preserve_exact_paths_and_distinguish_basenames() {
+        let terms = source_terms(
+            "Inspect `src/my policy.ts`, `./Policy.ts`, Policy.ts:10, /root/repo/src/Bond.sol, and Mutation.createLab. See https://example.com/a.rs.",
+            Path::new("/root/repo"),
+        );
+        assert_eq!(
+            terms,
+            vec![
+                SourceTerm {
+                    path: "src/my policy.ts".into(),
+                    exact: true,
+                    explicit: true
+                },
+                SourceTerm {
+                    path: "Policy.ts".into(),
+                    exact: true,
+                    explicit: true
+                },
+                SourceTerm {
+                    path: "Policy.ts".into(),
+                    exact: false,
+                    explicit: false
+                },
+                SourceTerm {
+                    path: "src/Bond.sol".into(),
+                    exact: true,
+                    explicit: true
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn named_file_prioritizes_related_implementation_parts_over_signature_and_header() {
+        let path = "src/order-approval-workflow.rs";
+        let make = |n, node_id, body: &str, kind| {
+            let mut h = hit(chunk(n, Some(node_id), 100, body.len()), 0.9);
+            h.path = path.into();
+            h.chunk.kind = kind;
+            h.chunk.body = body.into();
+            h
+        };
+        let entries = [
+            make(
+                10,
+                200,
+                "struct Workflow { approval: String }",
+                ChunkKind::FileHead,
+            ),
+            make(11, 201, "fn allowed(&self) -> bool;", ChunkKind::Unit),
+            make(12, 202, "fn verify() { check_owner(); }", ChunkKind::Unit),
+            make(
+                13,
+                202,
+                "if !enabled() { return denied(); }\nwrite_access_list();",
+                ChunkKind::Part,
+            ),
+        ];
+        let hits: HashMap<_, _> = entries.iter().map(|h| (h.chunk.id, h.clone())).collect();
+        let nodes: HashMap<_, _> = [
+            node(200, 100, NodeKind::File, "workflow"),
+            node(201, 100, NodeKind::Method, "allowed"),
+            node(202, 100, NodeKind::Function, "verify"),
+        ]
+        .into_iter()
+        .map(|n| (n.id, n))
+        .collect();
+        let mut fused: Vec<_> = entries
+            .iter()
+            .map(|h| fusion::Fused {
+                key: h.chunk.id,
+                score: 0.9,
+                channels: vec![Channel::Semantic],
+            })
+            .collect();
+        let selected = prioritize_named_file_bodies(
+            "How does the order approval workflow decide permission?",
+            &mut fused,
+            &hits,
+            &nodes,
+            false,
+            &HashSet::new(),
+        );
+        assert_eq!(
+            fused.iter().map(|f| f.key).collect::<Vec<_>>(),
+            [id(12), id(13), id(10), id(11)]
+        );
+        assert_eq!(selected, HashSet::from([id(12), id(13)]));
+    }
+
+    #[tokio::test]
+    async fn named_file_parts_recover_preceding_implementation_guard_without_prioritizing_interface(
+    ) {
+        let path = "src/order-approval-workflow.ts";
+        let mut header = hit(chunk(30, Some(300), 100, 2400), 1.0);
+        header.path = path.into();
+        header.chunk.kind = ChunkKind::FileHead;
+        let mut signature = hit(chunk(31, Some(301), 100, 100), 0.99);
+        signature.path = path.into();
+        signature.chunk.body = "checkAllowed(actor: string): Promise<boolean>".into();
+        let mut later = hit(chunk(32, Some(302), 100, 400), 0.83);
+        later.path = path.into();
+        later.chunk.kind = ChunkKind::Part;
+        later.chunk.line_start = Some(20);
+        later.chunk.line_end = Some(29);
+        later.chunk.body = "write_order();".into();
+        let mut earlier = chunk(33, Some(302), 100, 300);
+        earlier.kind = ChunkKind::Part;
+        earlier.line_start = Some(10);
+        earlier.line_end = Some(19);
+        earlier.body = "if (!allowed()) return denied();".into();
+        let script = Script {
+            semantic: vec![header.clone(), signature.clone(), later.clone()],
+            keyword: vec![header, signature, later],
+            nodes: vec![
+                node(300, 100, NodeKind::File, "workflow"),
+                node(301, 100, NodeKind::Method, "Gate::checkAllowed"),
+                node(302, 100, NodeKind::Function, "handleOrder"),
+                node(303, 100, NodeKind::Interface, "Gate"),
+            ],
+            edges: vec![edge(401, 303, 301, EdgeKind::Contains, 1.0)],
+            expansion: vec![earlier],
+            ..Default::default()
+        };
+        let answer = run(
+            &script,
+            &MemPages::default(),
+            FeatureRequest {
+                budget_tokens: MIN_BUDGET,
+                persist: false,
+                ..FeatureRequest::new(
+                    "How does the order approval workflow decide permission before writing?",
+                )
+            },
+        )
+        .await;
+        assert_eq!(answer.excerpts[0].symbol, "handleOrder");
+        assert!(answer
+            .excerpts
+            .iter()
+            .any(|e| e.code.contains("if (!allowed()) return denied();") && !e.code_truncated));
+        assert!(answer
+            .excerpts
+            .iter()
+            .filter(|e| e.symbol == "Gate::checkAllowed")
+            .all(|e| !e.why.contains(&"file")));
     }
 
     #[async_trait]
