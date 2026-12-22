@@ -24,10 +24,10 @@ use crate::domain::fact::{Fact, Moment, Past, Row};
 use crate::domain::graph::{self, Link, Thing, Things};
 use crate::domain::ontology::{Kind, Relation};
 use crate::domain::topic::Topic;
-use crate::ports::{Edit, Facts, Lookup, Saved};
+use crate::ports::{Edit, Facts, Lookup, Saved, ThingScope};
 use anyhow::{Context, Result, bail, ensure};
 use relate::{Connection, Database, OpenMode, OpenOptions, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -187,6 +187,20 @@ impl Facts for Store {
         Ok(self.read(all)?.unwrap_or_default())
     }
 
+    fn topic_rows(&self, topics: &[Topic]) -> Result<Vec<Row>> {
+        Ok(self.read(|db| topic_rows(db, topics))?.unwrap_or_default())
+    }
+
+    fn known_things(&self) -> Result<Things> {
+        Ok(self.read(known_things)?.unwrap_or_default())
+    }
+
+    fn thing_scope(&self, names: &[String], limit: usize) -> Result<ThingScope> {
+        Ok(self
+            .read(|db| thing_scope(db, names, limit))?
+            .unwrap_or_default())
+    }
+
     fn lookup(&self, print: &str, terms: &[String], limit: usize) -> Result<Lookup> {
         let found = self.read(|db| match exact(db, print)? {
             Some(fact) => Ok(Lookup::Known(fact)),
@@ -294,6 +308,144 @@ fn all(db: &mut Connection) -> Result<Vec<Fact>> {
     decode_facts(facts, about, links)
 }
 
+/// Decode only the fields that occur in an answer, with its sorting keys.
+fn answer_rows(rows: Vec<Vec<Value>>) -> Result<Vec<(String, Moment, Row)>> {
+    rows.into_iter()
+        .map(|r| {
+            let answer = Row {
+                topic: Topic::parse(string(r.get(1))?)?,
+                text: string(r.get(2))?.to_string(),
+                replaced: past(r.get(4), r.get(5))?
+                    .into_iter()
+                    .map(|p| p.text)
+                    .collect(),
+            };
+            Ok((string(r.first())?.to_string(), moment(r.get(3))?, answer))
+        })
+        .collect()
+}
+
+const TOPIC_ROWS: &str = "MATCH (f:Fact) WHERE f.topic IN $topics     OPTIONAL MATCH (f)-[:REPLACED]->(p:Past)     RETURN f.print, f.topic, f.text, f.added, collect(p.text), collect(p.until)";
+const SELECTED_ROWS: &str = "UNWIND $prints AS print MATCH (f:Fact {print: print})     OPTIONAL MATCH (f)-[:REPLACED]->(p:Past)     RETURN f.print, f.topic, f.text, f.added, collect(p.text), collect(p.until)";
+
+fn topic_rows(db: &mut Connection, topics: &[Topic]) -> Result<Vec<Row>> {
+    let mut matching = Vec::new();
+    for row in db.query("MATCH (f:Fact) RETURN DISTINCT f.topic")?.rows {
+        let stored = string(row.first())?;
+        let topic = Topic::parse(stored)?;
+        if topics.iter().any(|wanted| topic.is_in(wanted)) {
+            matching.push(text(stored));
+        }
+    }
+    if matching.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut rows = answer_rows(
+        db.query_with_params(TOPIC_ROWS, params([("topics", list(matching))]))?
+            .rows,
+    )?;
+    rows.sort_by(|(_, age_a, a), (_, age_b, b)| {
+        (&a.topic, age_a, &a.text).cmp(&(&b.topic, age_b, &b.text))
+    });
+    Ok(rows.into_iter().map(|(_, _, row)| row).collect())
+}
+
+fn known_things(db: &mut Connection) -> Result<Things> {
+    db.query("MATCH (t:Thing) RETURN labels(t), t.name")?
+        .rows
+        .iter()
+        .map(|row| decode_thing(row.first(), row.get(1)))
+        .collect()
+}
+
+// ABOUT uses the existing unique thing key. Text-only matches still use the
+// domain's exact Unicode/punctuation/case rules on the current fact text.
+fn thing_scope(db: &mut Connection, names: &[String], limit: usize) -> Result<ThingScope> {
+    let keys: BTreeSet<String> = names
+        .iter()
+        .map(|raw| graph::key(graph::split(raw).1))
+        .collect();
+    let arguments = params([("keys", list(keys.iter().map(|key| text(key)).collect()))]);
+    let matched: Things = db
+        .query_with_params(
+            "UNWIND $keys AS key MATCH (t:Thing {key: key}) RETURN labels(t), t.name",
+            arguments.clone(),
+        )?
+        .rows
+        .iter()
+        .map(|row| decode_thing(row.first(), row.get(1)))
+        .collect::<Result<_>>()?;
+    // Similar-name suggestions need the full names catalogue only on a miss.
+    let known = if matched.iter().count() == keys.len() {
+        matched
+    } else {
+        known_things(db)?
+    };
+    let names: Vec<&str> = names.iter().map(|raw| known.spelled(raw)).collect();
+    let about: BTreeSet<String> = db.query_with_params(
+        "UNWIND $keys AS key MATCH (t:Thing {key: key})<-[:ABOUT]-(f:Fact) RETURN DISTINCT f.print", arguments.clone())?.rows.iter()
+        .map(|row| string(row.first()).map(str::to_owned)).collect::<Result<_>>()?;
+    let links = decode_links(db.query_with_params(
+        "MATCH (a:Thing)-[l]->(b:Thing) WHERE a.key IN $keys OR b.key IN $keys RETURN l.fact, a.name, type(l), b.name", arguments)?.rows)?
+        .into_values().flatten().collect();
+
+    // Materialize only current text and ordering metadata. History is loaded
+    // for the first `limit` after explicit ABOUT hits and text-only matches.
+    let mut candidates = Vec::new();
+    for row in db
+        .query("MATCH (f:Fact) RETURN f.print, f.topic, f.text, f.added")?
+        .rows
+    {
+        let print = string(row.first())?;
+        let body = string(row.get(2))?;
+        let explicit = about.contains(print);
+        if explicit || names.iter().any(|name| graph::is_named_in(name, body)) {
+            candidates.push((
+                !explicit,
+                Topic::parse(string(row.get(1))?)?,
+                moment(row.get(3))?,
+                body.to_string(),
+                print.to_string(),
+            ));
+        }
+    }
+    candidates.sort();
+    let total = candidates.len();
+    let prints: Vec<String> = candidates
+        .into_iter()
+        .take(limit)
+        .map(|(_, _, _, _, print)| print)
+        .collect();
+    let mut facts = Vec::new();
+    if !prints.is_empty() {
+        let mut rows: HashMap<_, _> = answer_rows(
+            db.query_with_params(
+                SELECTED_ROWS,
+                params([(
+                    "prints",
+                    list(prints.iter().map(|print| text(print)).collect()),
+                )]),
+            )?
+            .rows,
+        )?
+        .into_iter()
+        .map(|(print, _, row)| (print, row))
+        .collect();
+        for print in prints {
+            facts.push(
+                rows.remove(&print)
+                    .context("selected fact missing from the snapshot")?,
+            );
+        }
+    }
+    Ok(ThingScope {
+        known,
+        links,
+        facts,
+        total,
+    })
+}
+
 /// A fingerprint seek loads metadata only when the current fact exists.
 fn exact(db: &mut Connection, print: &str) -> Result<Option<Fact>> {
     let key = params([("print", text(print))]);
@@ -311,17 +463,22 @@ fn exact(db: &mut Connection, print: &str) -> Result<Option<Fact>> {
 }
 
 /// Both read paths share the same decoding and canonical metadata order.
+fn decode_thing(labels: Option<&Value>, name: Option<&Value>) -> Result<Thing> {
+    let labels = items(labels)?
+        .iter()
+        .map(|label| string(Some(label)))
+        .collect::<Result<Vec<_>>>()?;
+    let kind = labels.iter().find_map(|label| Kind::parse(label));
+    Ok(Thing {
+        kind: kind.with_context(|| format!("the database holds a thing labelled {labels:?}"))?,
+        name: string(name)?.to_string(),
+    })
+}
+
 fn decode_about(about_rows: Vec<Vec<Value>>) -> Result<HashMap<String, Vec<Thing>>> {
     let mut about: HashMap<String, Vec<Thing>> = HashMap::new();
     for r in about_rows {
-        let labels = items(r.get(1))?.iter().map(|label| string(Some(label)));
-        let labels = labels.collect::<Result<Vec<_>>>()?;
-        let kind = labels.iter().find_map(|label| Kind::parse(label));
-        let thing = Thing {
-            kind: kind
-                .with_context(|| format!("the database holds a thing labelled {labels:?}"))?,
-            name: string(r.get(2))?.to_string(),
-        };
+        let thing = decode_thing(r.get(1), r.get(2))?;
         let print = string(r.first())?.to_string();
         about.entry(print).or_default().push(thing);
     }
@@ -525,6 +682,175 @@ mod tests {
         ];
         assert_eq!(put(&store, facts), Saved::default());
         (dir, store)
+    }
+
+    #[test]
+    fn scoped_topic_rows_keep_hierarchy_history_and_sort_order() {
+        let (dir, store) = sample();
+        put(
+            &store,
+            vec![
+                fact_of("Carpet", "A different topic.", ""),
+                fact_of("Home/Garden", "The garden is green.", ""),
+                fact_of("Café > Menu", "Cafe menu.", ""),
+            ],
+        );
+        let topics = [
+            "car",
+            "HOME",
+            "здоровье",
+            "Home/Garden",
+            "CAFE\u{301}",
+            "missing",
+        ]
+        .map(|t| Topic::parse(t).unwrap());
+        let all = store.all().unwrap();
+        let expected = all
+            .into_iter()
+            .filter(|f| topics.iter().any(|t| f.topic.is_in(t)))
+            .map(Row::from)
+            .collect::<Vec<_>>();
+        let before = fs::read(Store::file(dir.path())).unwrap();
+        assert_eq!(store.topic_rows(&topics).unwrap(), expected);
+        assert!(
+            store
+                .topic_rows(&[Topic::parse("missing").unwrap()])
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(fs::read(Store::file(dir.path())).unwrap(), before);
+    }
+
+    #[test]
+    fn scoped_things_keep_canonical_names_links_text_mentions_and_exact_omission() {
+        let (dir, store) = sample();
+        let mut gym = tagged(
+            &store,
+            "Gym is paid from Nordbank.",
+            "Agreement: Gym; Account: Nordbank",
+            "Gym PAID_FROM Nordbank",
+        );
+        gym.replaced.push(Past {
+            text: "Gym was paid in cash.".into(),
+            until: Some(Moment(1)),
+        });
+        let mut facts = vec![
+            gym,
+            tagged(&store, "I write it daily.", "Service: Go", ""),
+            fact_of("A", "Go is fast.", ""),
+            fact_of("B", "I go home.", ""),
+            fact_of("Archive", "Nordbank’s card was blue.", ""),
+            fact_of("Misc", "The unknown thing oil is here.", ""),
+        ];
+        facts.extend((0..53).map(|n| {
+            tagged(
+                &store,
+                &format!("Nordbank transaction {n}."),
+                "Account: Nordbank",
+                "",
+            )
+        }));
+        put(&store, facts);
+        let before = fs::read(Store::file(dir.path())).unwrap();
+        let all = store.all().unwrap();
+        let known = Things::of(&all);
+        let expected_names = known.iter().map(ToString::to_string).collect::<Vec<_>>();
+        assert_eq!(
+            store
+                .known_things()
+                .unwrap()
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>(),
+            expected_names
+        );
+        for names in [
+            vec!["nordbank", "Agreement: Gym"],
+            vec!["go", "oil", "Nordbnk"],
+            vec!["nordbank", "nordbank"],
+        ] {
+            let names = names.into_iter().map(str::to_owned).collect::<Vec<_>>();
+            let canonical: Vec<_> = names
+                .iter()
+                .map(|raw| {
+                    let (_, name) = graph::split(raw);
+                    known.get(name).map_or(name, |t| t.name.as_str())
+                })
+                .collect();
+            let keys: Vec<_> = canonical.iter().map(|n| graph::key(n)).collect();
+            let (mut expected, rest): (Vec<_>, Vec<_>) = all
+                .clone()
+                .into_iter()
+                .partition(|f| f.about.iter().any(|t| keys.contains(&t.key())));
+            expected.extend(
+                rest.into_iter()
+                    .filter(|f| canonical.iter().any(|n| graph::is_named_in(n, &f.text))),
+            );
+            let scope = store.thing_scope(&names, 50).unwrap();
+            assert_eq!(scope.total, expected.len());
+            assert_eq!(
+                scope.facts,
+                expected
+                    .into_iter()
+                    .take(50)
+                    .map(Row::from)
+                    .collect::<Vec<_>>()
+            );
+            let expected_links: std::collections::BTreeSet<_> = all
+                .iter()
+                .flat_map(|f| &f.links)
+                .filter(|l| keys.iter().any(|k| l.touches(k)))
+                .map(ToString::to_string)
+                .collect();
+            assert_eq!(
+                scope
+                    .links
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<std::collections::BTreeSet<_>>(),
+                expected_links
+            );
+        }
+        assert_eq!(fs::read(Store::file(dir.path())).unwrap(), before);
+    }
+
+    #[test]
+    fn scoped_reads_and_bundle_view_hold_the_same_snapshot_across_a_replacement() {
+        let (dir, store) = sample();
+        let old = tagged(&store, "Old Northbank fact.", "Account: Northbank", "");
+        put(&store, vec![old]);
+        let topics = [Topic::parse("Money").unwrap()];
+        let names = ["Northbank".to_string()];
+        let prior_rows = store.topic_rows(&topics).unwrap();
+        let prior_scope = store.thing_scope(&names, 50).unwrap().facts;
+        let bytes = fs::read(Store::file(dir.path())).unwrap();
+        let bundle = Database::open_bundle_bytes(&bytes, OpenOptions::default()).unwrap();
+        assert!(bundle.is_read_only());
+        let mut reader = bundle.connect().unwrap();
+        let new = tagged(&store, "New Northbank fact.", "Account: Northbank", "");
+        store
+            .read(|db| {
+                assert_eq!(topic_rows(db, &topics)?, prior_rows);
+                put(&store, vec![new.clone()]);
+                assert_eq!(topic_rows(db, &topics)?, prior_rows);
+                assert_eq!(thing_scope(db, &names, 50)?.facts, prior_scope);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(topic_rows(&mut reader, &topics).unwrap(), prior_rows);
+        assert_eq!(
+            thing_scope(&mut reader, &names, 50).unwrap().facts,
+            prior_scope
+        );
+        assert!(reader.query("CREATE (:Fact)").is_err());
+        assert_eq!(
+            store.topic_rows(&topics).unwrap().len(),
+            prior_rows.len() + 1
+        );
+        assert_eq!(
+            store.thing_scope(&names, 50).unwrap().facts.len(),
+            prior_scope.len() + 1
+        );
     }
 
     #[test]

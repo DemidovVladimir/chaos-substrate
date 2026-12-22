@@ -18,14 +18,13 @@ pub struct ReadReport {
 impl Kb<'_> {
     /// The facts in `topics` and below them, by topic, then by age.
     pub fn read(&self, topics: &[Topic]) -> Result<ReadReport> {
-        let all = self.facts.all()?;
-        let empty = |topic: &&Topic| !all.iter().any(|f| f.topic.is_in(topic));
-        let missing = topics.iter().filter(empty).cloned().collect();
-        let wanted = |f: &Fact| topics.iter().any(|topic| f.topic.is_in(topic));
-        Ok(ReadReport {
-            missing,
-            facts: all.into_iter().filter(wanted).map(Row::from).collect(),
-        })
+        let facts = self.facts.topic_rows(topics)?;
+        let missing = topics
+            .iter()
+            .filter(|topic| !facts.iter().any(|row| row.topic.is_in(topic)))
+            .cloned()
+            .collect();
+        Ok(ReadReport { missing, facts })
     }
 
     /// Every fact, whole.

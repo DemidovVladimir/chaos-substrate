@@ -1,0 +1,400 @@
+{
+  "date": "2026-12-22",
+  "rounds": 3,
+  "method": "actual release MCP subprocess, exact complete response hashes; wait4 process CPU and peak RSS; 3 rounds, sequential arms",
+  "datasets": {
+    "personal": {
+      "facts": 324,
+      "things": 294,
+      "arms": {
+        "installed": {
+          "identical_complete_responses": 54,
+          "metrics": {
+            "wall_s": 0.6164670418947935,
+            "process_cpu_s": 0.57755,
+            "peak_rss_bytes": 24002560,
+            "calls": 54,
+            "p50_ms": 9.812395903281868,
+            "p95_ms": 17.38729211501777,
+            "kb_read_p50_ms": 9.104000055231154,
+            "kb_things_p50_ms": 11.434291023761034,
+            "kb_topics_p50_ms": 9.116041008383036
+          }
+        },
+        "baseline": {
+          "identical_complete_responses": 54,
+          "metrics": {
+            "wall_s": 0.5872720829211175,
+            "process_cpu_s": 0.553704,
+            "peak_rss_bytes": 23904256,
+            "calls": 54,
+            "p50_ms": 9.089645580388606,
+            "p95_ms": 16.78887498565018,
+            "kb_read_p50_ms": 8.720666985027492,
+            "kb_things_p50_ms": 10.864834068343043,
+            "kb_topics_p50_ms": 8.727667154744267
+          }
+        },
+        "scoped-path": {
+          "identical_complete_responses": 54,
+          "metrics": {
+            "wall_s": 0.36892879102379084,
+            "process_cpu_s": 0.334457,
+            "peak_rss_bytes": 24428544,
+            "calls": 54,
+            "p50_ms": 5.984791903756559,
+            "p95_ms": 11.141125112771988,
+            "kb_read_p50_ms": 4.609500057995319,
+            "kb_things_p50_ms": 6.352792028337717,
+            "kb_topics_p50_ms": 9.203791851177812
+          }
+        },
+        "scoped-bundle": {
+          "identical_complete_responses": 54,
+          "metrics": {
+            "wall_s": 1.1534185830969363,
+            "process_cpu_s": 0.361854,
+            "peak_rss_bytes": 29425664,
+            "calls": 54,
+            "p50_ms": 5.8106459910050035,
+            "p95_ms": 11.222583008930087,
+            "kb_read_p50_ms": 4.367437562905252,
+            "kb_things_p50_ms": 6.15149992518127,
+            "kb_topics_p50_ms": 8.536166977137327
+          }
+        }
+      }
+    },
+    "molecule": {
+      "facts": 248,
+      "things": 175,
+      "arms": {
+        "installed": {
+          "identical_complete_responses": 54,
+          "metrics": {
+            "wall_s": 0.41865141689777374,
+            "process_cpu_s": 0.413263,
+            "peak_rss_bytes": 22937600,
+            "calls": 54,
+            "p50_ms": 6.912687560543418,
+            "p95_ms": 11.993832886219025,
+            "kb_read_p50_ms": 6.518229376524687,
+            "kb_things_p50_ms": 8.166957879438996,
+            "kb_topics_p50_ms": 6.496499991044402
+          }
+        },
+        "baseline": {
+          "identical_complete_responses": 54,
+          "metrics": {
+            "wall_s": 0.42492062505334616,
+            "process_cpu_s": 0.42106699999999997,
+            "peak_rss_bytes": 22855680,
+            "calls": 54,
+            "p50_ms": 7.050187909044325,
+            "p95_ms": 11.085291858762503,
+            "kb_read_p50_ms": 6.669812370091677,
+            "kb_things_p50_ms": 8.465124992653728,
+            "kb_topics_p50_ms": 6.548916921019554
+          }
+        },
+        "scoped-path": {
+          "identical_complete_responses": 54,
+          "metrics": {
+            "wall_s": 0.2414397499524057,
+            "process_cpu_s": 0.23785699999999999,
+            "peak_rss_bytes": 23199744,
+            "calls": 54,
+            "p50_ms": 4.357395926490426,
+            "p95_ms": 7.961667142808437,
+            "kb_read_p50_ms": 3.3397499937564135,
+            "kb_things_p50_ms": 4.545499803498387,
+            "kb_topics_p50_ms": 6.519082933664322
+          }
+        },
+        "scoped-bundle": {
+          "identical_complete_responses": 54,
+          "metrics": {
+            "wall_s": 0.27969649992883205,
+            "process_cpu_s": 0.264601,
+            "peak_rss_bytes": 25411584,
+            "calls": 54,
+            "p50_ms": 4.614436882548034,
+            "p95_ms": 8.513416862115264,
+            "kb_read_p50_ms": 3.6393749760463834,
+            "kb_things_p50_ms": 4.970249952748418,
+            "kb_topics_p50_ms": 7.081583142280579
+          }
+        }
+      }
+    },
+    "northwell": {
+      "facts": 32,
+      "things": 35,
+      "arms": {
+        "installed": {
+          "identical_complete_responses": 54,
+          "metrics": {
+            "wall_s": 0.08066491596400738,
+            "process_cpu_s": 0.07669799999999999,
+            "peak_rss_bytes": 19496960,
+            "calls": 54,
+            "p50_ms": 1.3059579068794847,
+            "p95_ms": 1.8373329658061266,
+            "kb_read_p50_ms": 1.168853952549398,
+            "kb_things_p50_ms": 1.4044998679310083,
+            "kb_topics_p50_ms": 1.1886248830705881
+          }
+        },
+        "baseline": {
+          "identical_complete_responses": 54,
+          "metrics": {
+            "wall_s": 0.07249770895577967,
+            "process_cpu_s": 0.070593,
+            "peak_rss_bytes": 19447808,
+            "calls": 54,
+            "p50_ms": 1.1992084328085184,
+            "p95_ms": 1.692707883194089,
+            "kb_read_p50_ms": 1.1065620929002762,
+            "kb_things_p50_ms": 1.2670829892158508,
+            "kb_topics_p50_ms": 1.1094999499619007
+          }
+        },
+        "scoped-path": {
+          "identical_complete_responses": 54,
+          "metrics": {
+            "wall_s": 0.05495716701261699,
+            "process_cpu_s": 0.052884,
+            "peak_rss_bytes": 19759104,
+            "calls": 54,
+            "p50_ms": 0.9228540584445,
+            "p95_ms": 1.3634590432047844,
+            "kb_read_p50_ms": 0.7150415331125259,
+            "kb_things_p50_ms": 0.9854999370872974,
+            "kb_topics_p50_ms": 1.1303748469799757
+          }
+        },
+        "scoped-bundle": {
+          "identical_complete_responses": 54,
+          "metrics": {
+            "wall_s": 0.05957174999639392,
+            "process_cpu_s": 0.056831,
+            "peak_rss_bytes": 19988480,
+            "calls": 54,
+            "p50_ms": 0.9343749843537807,
+            "p95_ms": 1.7824159003794193,
+            "kb_read_p50_ms": 0.7550209993496537,
+            "kb_things_p50_ms": 1.034958055242896,
+            "kb_topics_p50_ms": 1.5062501188367605
+          }
+        }
+      }
+    },
+    "synthetic-714": {
+      "facts": 714,
+      "things": 602,
+      "arms": {
+        "installed": {
+          "identical_complete_responses": 63,
+          "metrics": {
+            "wall_s": 0.8416686251293868,
+            "process_cpu_s": 0.830927,
+            "peak_rss_bytes": 26165248,
+            "calls": 63,
+            "p50_ms": 13.021124992519617,
+            "p95_ms": 17.577667022123933,
+            "kb_read_p50_ms": 11.283812578767538,
+            "kb_things_p50_ms": 13.860395993106067,
+            "kb_topics_p50_ms": 11.567292036488652
+          }
+        },
+        "baseline": {
+          "identical_complete_responses": 63,
+          "metrics": {
+            "wall_s": 0.7666118338238448,
+            "process_cpu_s": 0.763374,
+            "peak_rss_bytes": 25853952,
+            "calls": 63,
+            "p50_ms": 12.344999937340617,
+            "p95_ms": 15.293000033125281,
+            "kb_read_p50_ms": 10.395083576440811,
+            "kb_things_p50_ms": 12.633583508431911,
+            "kb_topics_p50_ms": 10.307667078450322
+          }
+        },
+        "scoped-path": {
+          "identical_complete_responses": 63,
+          "metrics": {
+            "wall_s": 0.4862251670565456,
+            "process_cpu_s": 0.48239099999999996,
+            "peak_rss_bytes": 26083328,
+            "calls": 63,
+            "p50_ms": 7.428582990542054,
+            "p95_ms": 10.561083909124136,
+            "kb_read_p50_ms": 5.765146110206842,
+            "kb_things_p50_ms": 8.271728525869548,
+            "kb_topics_p50_ms": 10.482458863407373
+          }
+        },
+        "scoped-bundle": {
+          "identical_complete_responses": 63,
+          "metrics": {
+            "wall_s": 0.5512640830129385,
+            "process_cpu_s": 0.524918,
+            "peak_rss_bytes": 32292864,
+            "calls": 63,
+            "p50_ms": 7.885499857366085,
+            "p95_ms": 14.58800002001226,
+            "kb_read_p50_ms": 6.297854008153081,
+            "kb_things_p50_ms": 8.927312446758151,
+            "kb_topics_p50_ms": 10.826542042195797
+          }
+        }
+      }
+    },
+    "synthetic-4998": {
+      "facts": 4998,
+      "things": 4029,
+      "arms": {
+        "installed": {
+          "identical_complete_responses": 63,
+          "metrics": {
+            "wall_s": 5.48824366601184,
+            "process_cpu_s": 5.438266,
+            "peak_rss_bytes": 58032128,
+            "calls": 63,
+            "p50_ms": 87.38820813596249,
+            "p95_ms": 108.52408409118652,
+            "kb_read_p50_ms": 73.38481245096773,
+            "kb_things_p50_ms": 89.21529143117368,
+            "kb_topics_p50_ms": 72.32900010421872
+          }
+        },
+        "baseline": {
+          "identical_complete_responses": 63,
+          "metrics": {
+            "wall_s": 5.373107249848545,
+            "process_cpu_s": 5.361504999999999,
+            "peak_rss_bytes": 55623680,
+            "calls": 63,
+            "p50_ms": 87.28479198180139,
+            "p95_ms": 107.89045807905495,
+            "kb_read_p50_ms": 73.0870624538511,
+            "kb_things_p50_ms": 88.97975005675107,
+            "kb_topics_p50_ms": 72.41962500847876
+          }
+        },
+        "scoped-path": {
+          "identical_complete_responses": 63,
+          "metrics": {
+            "wall_s": 3.3621797498781234,
+            "process_cpu_s": 3.329466,
+            "peak_rss_bytes": 57327616,
+            "calls": 63,
+            "p50_ms": 50.70949997752905,
+            "p95_ms": 75.6684998050332,
+            "kb_read_p50_ms": 40.55047908332199,
+            "kb_things_p50_ms": 55.45266694389284,
+            "kb_topics_p50_ms": 75.6684998050332
+          }
+        },
+        "scoped-bundle": {
+          "identical_complete_responses": 63,
+          "metrics": {
+            "wall_s": 3.2512952079996467,
+            "process_cpu_s": 3.236675,
+            "peak_rss_bytes": 73482240,
+            "calls": 63,
+            "p50_ms": 49.68779184855521,
+            "p95_ms": 71.49420795030892,
+            "kb_read_p50_ms": 39.10441696643829,
+            "kb_things_p50_ms": 54.36218751128763,
+            "kb_topics_p50_ms": 71.49420795030892
+          }
+        }
+      }
+    }
+  },
+  "scope_only_4998": {
+    "baseline": {
+      "identical_complete_responses": 60,
+      "metrics": {
+        "wall_s": 5.139388791983947,
+        "process_cpu_s": 5.124823,
+        "peak_rss_bytes": 56213504,
+        "calls": 60,
+        "p50_ms": 86.75706305075437,
+        "p95_ms": 108.11854200437665,
+        "kb_read_p50_ms": 73.05422844365239,
+        "kb_things_p50_ms": 88.85464596096426
+      }
+    },
+    "scoped-path": {
+      "identical_complete_responses": 60,
+      "metrics": {
+        "wall_s": 3.4403242501430213,
+        "process_cpu_s": 3.248533,
+        "peak_rss_bytes": 49283072,
+        "calls": 60,
+        "p50_ms": 51.30212509538978,
+        "p95_ms": 100.90366704389453,
+        "kb_read_p50_ms": 41.074874927289784,
+        "kb_things_p50_ms": 58.33435396198183
+      }
+    },
+    "scoped-bundle": {
+      "identical_complete_responses": 60,
+      "metrics": {
+        "wall_s": 3.0159205000381917,
+        "process_cpu_s": 3.0047200000000003,
+        "peak_rss_bytes": 60653568,
+        "calls": 60,
+        "p50_ms": 49.73447904922068,
+        "p95_ms": 69.05991700477898,
+        "kb_read_p50_ms": 38.93489600159228,
+        "kb_things_p50_ms": 54.24181302078068
+      }
+    }
+  },
+  "compatibility": {
+    "personal": {
+      "installed_vs_baseline": 18,
+      "candidate_vs_baseline": 18,
+      "cases": 18
+    },
+    "molecule": {
+      "installed_vs_baseline": 18,
+      "candidate_vs_baseline": 18,
+      "cases": 18
+    },
+    "northwell": {
+      "installed_vs_baseline": 20,
+      "candidate_vs_baseline": 20,
+      "cases": 20
+    }
+  },
+  "replacement": {
+    "scoped-path": {
+      "arm": "scoped-path",
+      "coherent_reads": 92,
+      "corrections": 4,
+      "old_reader_compatible": true,
+      "restored_visible_facts": true,
+      "elapsed_s": 0.4372835410758853
+    },
+    "scoped-bundle": {
+      "arm": "scoped-bundle",
+      "coherent_reads": 112,
+      "corrections": 4,
+      "old_reader_compatible": true,
+      "restored_visible_facts": true,
+      "elapsed_s": 0.4456529589369893
+    }
+  },
+  "snapshot_hashes_unchanged": true,
+  "binary_sha256": {
+    "installed": "29481e3fdb29dc31e8f633f569e0d7c169257457f05eb24a2362afa8a8e941ce",
+    "baseline": "e6ebef16d2f0ba7eb65d06dcd55f919affdd3daeb7643b4223b88b9a88039920",
+    "scoped-path": "7a5374b08dbc1543ccd6ceb9d774556e888596d9c7ec2bdd98570158e7b3b276",
+    "scoped-bundle": "cde5b70514595f42fb47500e7f9bc70bff0871241ee9b4778fc82da212e51d00"
+  }
+}

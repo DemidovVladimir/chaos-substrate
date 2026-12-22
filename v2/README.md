@@ -325,6 +325,10 @@ The configured knowledge bases: each one's name and folder, with `"default": tru
   as `warning`, and the next change writes it again.
 - **Many sessions at once** share one knowledge base without a server: each call opens the file
   and closes it. Writers take turns through `.chaos-kb/lock`; readers never wait for them.
+  Topic reads select the requested hierarchy before loading its earlier versions. Thing reads
+  seek known names, load their links and scan current texts for exact mentions. Earlier versions
+  are loaded only for the returned facts. A missing name also consults the names catalogue for
+  suggestions. Each answer uses one published snapshot. The [scoped read measurements](../docs/scoped-fact-reads.md) compare complete MCP responses, latency, CPU and memory.
 
 ## How well it finds
 
