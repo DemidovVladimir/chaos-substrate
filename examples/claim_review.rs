@@ -2,8 +2,8 @@
 //! returns compact prepared candidates or review dispositions. Opens no store.
 use chaos_substrate::domain::claim_review::{
     prepare_capture, prepare_claim, prepare_structured_capture, review_capture,
-    review_capture_only, review_claim, CaptureDecision, ClaimError, ClaimProposal, ClaimSource,
-    ReviewDecision, StructuredProposal,
+    review_capture_only, review_claim, CaptureDecision, CitationDecision, ClaimError,
+    ClaimProposal, ClaimSource, ReviewDecision, StructuredProposal,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -19,6 +19,7 @@ struct Input {
     capture_only: bool,
     review: Option<ReviewDecision>,
     capture_review: Option<CaptureDecision>,
+    citation_review: Option<CitationDecision>,
 }
 
 fn evaluate(input: Input) -> Value {
@@ -38,7 +39,10 @@ fn evaluate(input: Input) -> Value {
         (None, Some(_), None) => Err(ClaimError::InvalidTarget),
         _ => Err(ClaimError::InvalidProposal),
     };
-    let prepared = match prepared {
+    let prepared = match prepared.and_then(|claim| match input.citation_review {
+        Some(review) => claim.with_citation_review(&review),
+        None => Ok(claim),
+    }) {
         Ok(prepared) => prepared,
         Err(error) => return json!({"id": input.id, "error": error}),
     };
