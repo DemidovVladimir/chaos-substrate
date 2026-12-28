@@ -10,6 +10,10 @@ const CLAIM_CHARS: usize = 320;
 const QUOTE_WORDS: usize = 25;
 const QUOTE_CHARS: usize = 200;
 const MAX_EVIDENCE: usize = 4;
+
+mod coverage;
+pub use coverage::{CitationDecision, CitedPart};
+
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ClaimError {
@@ -32,6 +36,9 @@ pub enum ClaimError {
     UnusedEvidence,
     DuplicateField,
     InvalidProposal,
+    UncitedNumber,
+    CitationReviewRequired,
+    InvalidCoverage,
 }
 
 // Remove literal Markdown bold markers while retaining original byte offsets.
@@ -184,6 +191,8 @@ struct VerifiedStructure {
 #[derive(Debug, Serialize)]
 pub struct PreparedClaim {
     candidate_sha256: String,
+    #[serde(skip)]
+    citation_coverage: Option<bool>,
     #[serde(flatten)]
     candidate: VerifiedCandidate,
 }
@@ -279,6 +288,7 @@ fn prepare(
     let candidate_sha256 = candidate_digest(&candidate)?;
     Ok(PreparedClaim {
         candidate_sha256,
+        citation_coverage: None,
         candidate,
     })
 }
@@ -339,7 +349,9 @@ pub fn prepare_capture(
     if target.trim().is_empty() {
         return Err(ClaimError::InvalidTarget);
     }
-    prepare(source, proposal, Some(target.to_owned()))
+    let prepared = prepare(source, proposal, Some(target.to_owned()))?;
+    coverage::check_numbers(source, &prepared)?;
+    Ok(prepared)
 }
 
 /// Build the displayed claim from exact, field-specific source substrings.
@@ -357,13 +369,16 @@ pub fn prepare_structured_capture(
     {
         return Err(ClaimError::InvalidTarget);
     }
-    let mut prepared = prepare_capture(
+    if target.trim().is_empty() {
+        return Err(ClaimError::InvalidTarget);
+    }
+    let mut prepared = prepare(
         source,
         &ClaimProposal {
             claim: proposal.fact.as_ref().map(StructuredFact::render),
             evidence: proposal.evidence.clone(),
         },
-        target,
+        Some(target.to_owned()),
     )?;
     let mut spans = Vec::new();
     let mut used_quotes = BTreeSet::new();
@@ -409,6 +424,7 @@ pub fn prepare_structured_capture(
         spans,
     });
     prepared.candidate_sha256 = candidate_digest(&prepared.candidate)?;
+    coverage::check_numbers(source, &prepared)?;
     Ok(prepared)
 }
 
@@ -425,6 +441,13 @@ pub fn review_capture_only(
     validate_review(prepared, &capture.candidate_sha256, &capture.reviewer)?;
     Ok(
         match (prepared.candidate.claim.is_some(), capture.verdict) {
+            (true, CaptureVerdict::Durable) if prepared.candidate.structure.is_none() => {
+                match prepared.citation_coverage {
+                    None => return Err(ClaimError::CitationReviewRequired),
+                    Some(false) => Disposition::Rejected,
+                    Some(true) => Disposition::ReviewReady,
+                }
+            }
             (true, CaptureVerdict::Durable) => Disposition::ReviewReady,
             (false, CaptureVerdict::MissingValue | CaptureVerdict::Transient) => {
                 Disposition::Abstained
@@ -543,6 +566,54 @@ mod tests {
                 block: "L1.1".into(),
                 quote: "Cedar limit: 20 items.".into(),
             }],
+        }
+    }
+
+    #[test]
+    fn capture_requires_the_whole_number_inside_a_quote() {
+        for (number, source_text, quote) in [
+            ("50", "20 items", "20 items"),
+            ("20", "120 items", "20 items"),
+            ("20", "20.5 items", "20"),
+            ("20", "-20 items", "20 items"),
+            ("20", "20% of items", "20"),
+            ("50,000", "50 items", "50 items"),
+            ("20", "20.5 items", "20.5 items"),
+            ("20", "20% of items", "20% of items"),
+        ] {
+            let mut doc = source();
+            doc.blocks[0].text = source_text.into();
+            let mut claim = proposal();
+            claim.claim = Some(format!("Cedar permits {number} items."));
+            claim.evidence[0].quote = quote.into();
+            assert!(prepare_claim(&doc, &claim).is_ok());
+            let result = prepare_capture(&doc, &claim, "Cedar limit");
+            assert!(result.is_err(), "{number} from {quote} in {source_text}");
+        }
+    }
+
+    #[test]
+    fn an_uncited_condition_cannot_pass_on_a_full_source_verdict_alone() {
+        let mut claim = proposal();
+        claim.claim = Some("Cedar allows 20 items only after a supervisor signs.".into());
+        let mut doc = source();
+        doc.blocks[1].text = "Only after a supervisor signs.".into();
+        let prepared = prepare_capture(&doc, &claim, "Cedar limit").unwrap();
+        let capture = CaptureDecision {
+            candidate_sha256: prepared.candidate_sha256().into(),
+            reviewer: "Full source".into(),
+            verdict: CaptureVerdict::Durable,
+        };
+        let review = ReviewDecision {
+            candidate_sha256: prepared.candidate_sha256().into(),
+            reviewer: "Entailment".into(),
+            verdict: ReviewVerdict::Supported,
+        };
+        for result in [
+            review_capture_only(&prepared, &capture),
+            review_capture(&prepared, &review, &capture),
+        ] {
+            assert_ne!(result, Ok(Disposition::ReviewReady));
         }
     }
 
@@ -707,8 +778,8 @@ mod tests {
     #[test]
     fn targeted_candidates_require_both_bound_reviews() {
         let doc = source();
-        let claim = proposal();
-        let prepared = prepare_capture(&doc, &claim, "Cedar's approved item limit").unwrap();
+        let claim = fully_cited_proposal();
+        let prepared = reviewed(&doc, &claim);
         let mut entailment = ReviewDecision {
             candidate_sha256: prepared.candidate_sha256().into(),
             reviewer: "Entailment reviewer".into(),
@@ -799,8 +870,8 @@ mod tests {
     #[test]
     fn single_capture_review_checks_target_and_exact_decision_binding() {
         let doc = source();
-        let claim = proposal();
-        let prepared = prepare_capture(&doc, &claim, "Cedar's approved item limit").unwrap();
+        let claim = fully_cited_proposal();
+        let prepared = reviewed(&doc, &claim);
         let mut capture = CaptureDecision {
             candidate_sha256: prepared.candidate_sha256().into(),
             reviewer: "Single capture reviewer".into(),
@@ -875,6 +946,88 @@ mod tests {
             review_capture_only(&prepared, &capture),
             Ok(Disposition::Rejected)
         );
+    }
+
+    #[test]
+    fn coverage_is_bound_complete_and_checks_numbers_in_the_assigned_quotes() {
+        let mut doc = source();
+        doc.blocks[1].text = "Only after 3 days.".into();
+        let mut claim = fully_cited_proposal();
+        claim.claim = Some("Cedar allows 20 items only after 3 days.".into());
+        claim.evidence.push(Quote {
+            block: "L2.1".into(),
+            quote: doc.blocks[1].text.clone(),
+        });
+        let prepare = || prepare_capture(&doc, &claim, "Cedar limit").unwrap();
+        let decision = CitationDecision {
+            candidate_sha256: prepare().candidate_sha256().into(),
+            reviewer: "Quote reviewer".into(),
+            parts: vec![
+                CitedPart {
+                    text: "Cedar allows 20 items".into(),
+                    evidence_indices: vec![0],
+                },
+                CitedPart {
+                    text: "only after 3 days.".into(),
+                    evidence_indices: vec![1],
+                },
+            ],
+        };
+        let capture = CaptureDecision {
+            candidate_sha256: decision.candidate_sha256.clone(),
+            reviewer: "Full source".into(),
+            verdict: CaptureVerdict::Durable,
+        };
+        let assess = |review: &CitationDecision| {
+            review_capture_only(&prepare().with_citation_review(review)?, &capture)
+        };
+        assert_eq!(assess(&decision), Ok(Disposition::ReviewReady));
+        let mut bad = decision.clone();
+        bad.parts[1].evidence_indices = vec![0];
+        assert_eq!(assess(&bad), Err(ClaimError::UncitedNumber));
+        for indices in [vec![], vec![2], vec![1, 1], vec![1, 0]] {
+            bad.parts[1].evidence_indices = indices;
+            assert_eq!(assess(&bad), Err(ClaimError::InvalidCoverage));
+        }
+        bad.parts.pop();
+        assert_eq!(assess(&bad), Err(ClaimError::InvalidCoverage));
+        bad.parts.clear();
+        assert_eq!(assess(&bad), Ok(Disposition::Rejected));
+        let mut bad = decision.clone();
+        bad.parts.swap(0, 1);
+        assert_eq!(assess(&bad), Err(ClaimError::InvalidCoverage));
+        bad.reviewer.clear();
+        assert_eq!(assess(&bad), Err(ClaimError::MissingReviewer));
+        let changed = prepare_capture(&doc, &claim, "Changed target").unwrap();
+        assert_eq!(
+            changed.with_citation_review(&decision).unwrap_err(),
+            ClaimError::ReviewMismatch
+        );
+        doc.revision.push('x');
+        let changed = prepare_capture(&doc, &claim, "Cedar limit").unwrap();
+        assert_eq!(
+            changed.with_citation_review(&decision).unwrap_err(),
+            ClaimError::ReviewMismatch
+        );
+    }
+
+    fn fully_cited_proposal() -> ClaimProposal {
+        let mut claim = proposal();
+        claim.evidence[0].quote = "Approved **Cedar** limit: 20 items.".into();
+        claim
+    }
+
+    fn reviewed(doc: &ClaimSource, claim: &ClaimProposal) -> PreparedClaim {
+        let prepared = prepare_capture(doc, claim, "Cedar's approved item limit").unwrap();
+        let decision = CitationDecision {
+            candidate_sha256: prepared.candidate_sha256().into(),
+            reviewer: "Quote reviewer".into(),
+            parts: vec![CitedPart {
+                text: claim.claim.clone().unwrap(),
+                evidence_indices: vec![0],
+            }],
+        };
+        prepared.with_citation_review(&decision).unwrap()
     }
 
     fn structured_proposal() -> StructuredProposal {

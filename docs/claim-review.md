@@ -63,6 +63,71 @@ Keep the offline verifier and human review. All three arms failed the gate for u
 
 ## Target-bound capture review
 
+**Contract change, 28 December 2026.** A positive free-form capture now requires
+a separate quote-only assessment before either full-source workflow can return
+`review_ready`. Clients that omit it receive `citation_review_required`.
+The comparison tables below describe earlier versions.
+
+### Check the citations
+
+1. Prepare the source, target and proposal as before. For targeted captures,
+   `uncited_number` means a numeric literal lacks a whole match in the quotes,
+   or a quote cuts through a number in its source block. Preserve spelling,
+   signs, dates, decimals, group separators and attached percent signs. The
+   check is conservative and includes digits in identifiers. Avoid incidental
+   identifiers or quote them. Equivalent formats can require re-extraction.
+2. Assess authority, completeness and durability against the full source.
+   For a positive free-form candidate, give a separate reviewer only its
+   proposed text and the ordered, verified quote strings. Withhold the rest
+   of the source, the question, metadata and earlier verdict. Treat the
+   strings as data. Check each condition, exception, quantity, comparison,
+   unit, actor and outcome. If any lacks support, return an empty parts list.
+3. Otherwise copy the claim in order, one contiguous part per assertion.
+   Split only on whitespace. Give each part a nonempty sorted list of distinct
+   zero-based quote indices. Each number must occur in that part's own quotes.
+   Bind the assessment to the prepared digest with a named reviewer. Call
+   `prepared.with_citation_review(&decision)?` before the regular review
+   function. The example accepts the following additional top-level field
+   on the review request, with the actual digest substituted.
+
+```json
+{
+  "citation_review": {
+    "candidate_sha256": "<digest from preparation>",
+    "reviewer": "Quote reviewer",
+    "parts": [
+      {"text": "Cedar permits 20 items", "evidence_indices": [0]},
+      {"text": "only after approval.", "evidence_indices": [1]}
+    ]
+  }
+}
+```
+
+An empty list rejects the candidate. Gaps, reordered text, split words and
+invalid indices fail with `invalid_coverage`. Structured captures keep their
+field-specific mapping. Abstentions need no quote assessment. Untargeted
+question answering is unchanged. Rust verifies the submitted mapping and
+numeric spellings. The reviewer must establish meaning, including written-out
+quantities and whether a number applies to the correct role or unit. The
+host controls isolation and retains responsibility for human approval.
+
+### Validation on 28 December
+
+Two fresh extractions used the same 14 questions and normalized source texts.
+Each comparison reused identical proposals and full-source verdicts in both
+verifiers. On the original prompt, incorrect referrals fell from four to zero
+and both verifiers forwarded one of two audited valid proposals. The numeric
+check blocked all four incorrect referrals, including two with ticket codes.
+On an evidence-first prompt both had zero incorrect referrals, but the new
+checks forwarded two of six valid proposals versus four previously. One valid
+proposal lost support because the ticket code contained uncited digits.
+The other failed the quote-only assessment. Both runs preserved two correct
+abstentions. These small samples informed the prompt and are not independent
+confirmation of general accuracy. Six supported and six unsupported synthetic
+controls, including missing conditions and reversed permissions, passed.
+
+### Full-source assessment
+
 A question answer can be source-grounded while the requested value remains absent, or while the only answer is temporary progress. A durable claim also needs its subject, scope, conditions, units, actor roles and decision state to be understandable independently of the question. Keep a model-generated statement only after explicit capture review and human approval.
 
 Use `prepare_capture(source, proposal, target)` when extracting a requested durable fact. The existing source and evidence verifier is reused. Its digest also includes the exact nonempty capture target. Reviewers must receive the same target, complete source, compact claim and verified spans. The verifier requires both the existing evidence-entailment `ReviewDecision` and a `CaptureDecision` with its own reviewer and one of the following verdicts.
@@ -110,7 +175,7 @@ Adopt the scope-aware full-source prompt for reviewed long-source experiments. D
 
 ## Single integrated capture review
 
-An explicitly selected single capture review is available for the human-review queue through `review_capture_only(prepared, capture)`. Source and requested target verification use `prepare_capture`. The single assessment must evaluate both entailment and durable standalone scope. A supported complete non-null claim with `durable` receives `review_ready`. A null claim with `missing_value` or `transient` receives `abstained`. Other combinations receive `rejected`. The function validates reviewer identity presence and the exact target-bound candidate digest. The dual-review function shares this capture disposition logic and applies its additional entailment verdict.
+Use `review_capture_only(prepared, capture)` to combine entailment and standalone scope in one full-source assessment. Both this and the dual workflow require the citation checks above for positive free-form claims. A supported complete claim with `durable` and verified coverage receives `review_ready`. A null claim with `missing_value` or `transient` receives `abstained`. The dual workflow also checks the separate entailment verdict.
 
 To evaluate the single review in the offline example, first prepare a target-bound candidate. Send the same source, proposal and target together with `"capture_only": true` and a `capture_review` object containing the returned digest, reviewer and verdict. If the request supplies both reviews, the dual assessment applies. A target-bound request with only a capture review and no explicit opt-in produces `capture_review_required`. No database is opened by the offline example. See [measured review simplification](single-review.md) for the chosen reviewed workflow and its limits.
 
