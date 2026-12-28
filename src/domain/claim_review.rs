@@ -547,6 +547,54 @@ mod tests {
     }
 
     #[test]
+    fn capture_requires_the_whole_number_inside_a_quote() {
+        for (number, source_text, quote) in [
+            ("50", "20 items", "20 items"),
+            ("20", "120 items", "20 items"),
+            ("20", "20.5 items", "20"),
+            ("20", "-20 items", "20 items"),
+            ("20", "20% of items", "20"),
+            ("50,000", "50 items", "50 items"),
+            ("20", "20.5 items", "20.5 items"),
+            ("20", "20% of items", "20% of items"),
+        ] {
+            let mut doc = source();
+            doc.blocks[0].text = source_text.into();
+            let mut claim = proposal();
+            claim.claim = Some(format!("Cedar permits {number} items."));
+            claim.evidence[0].quote = quote.into();
+            assert!(prepare_claim(&doc, &claim).is_ok());
+            let result = prepare_capture(&doc, &claim, "Cedar limit");
+            assert!(result.is_err(), "{number} from {quote} in {source_text}");
+        }
+    }
+
+    #[test]
+    fn an_uncited_condition_cannot_pass_on_a_full_source_verdict_alone() {
+        let mut claim = proposal();
+        claim.claim = Some("Cedar allows 20 items only after a supervisor signs.".into());
+        let mut doc = source();
+        doc.blocks[1].text = "Only after a supervisor signs.".into();
+        let prepared = prepare_capture(&doc, &claim, "Cedar limit").unwrap();
+        let capture = CaptureDecision {
+            candidate_sha256: prepared.candidate_sha256().into(),
+            reviewer: "Full source".into(),
+            verdict: CaptureVerdict::Durable,
+        };
+        let review = ReviewDecision {
+            candidate_sha256: prepared.candidate_sha256().into(),
+            reviewer: "Entailment".into(),
+            verdict: ReviewVerdict::Supported,
+        };
+        for result in [
+            review_capture_only(&prepared, &capture),
+            review_capture(&prepared, &review, &capture),
+        ] {
+            assert_ne!(result, Ok(Disposition::ReviewReady));
+        }
+    }
+
+    #[test]
     fn review_is_bound_to_exact_source_snapshot_and_candidate() {
         let mut doc = source();
         let mut claim = proposal();
