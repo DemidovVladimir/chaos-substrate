@@ -12,6 +12,7 @@ const QUOTE_CHARS: usize = 200;
 const MAX_EVIDENCE: usize = 4;
 
 mod coverage;
+mod ticket;
 pub use coverage::{CitationDecision, CitedPart};
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -171,6 +172,8 @@ struct VerifiedCandidate {
     target: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     structure: Option<VerifiedStructure>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attribution: Option<ticket::Attribution>,
 }
 
 #[derive(Debug, Serialize)]
@@ -216,13 +219,14 @@ pub fn prepare_claim(
     source: &ClaimSource,
     proposal: &ClaimProposal,
 ) -> Result<PreparedClaim, ClaimError> {
-    prepare(source, proposal, None)
+    prepare(source, proposal, None, None)
 }
 
 fn prepare(
     source: &ClaimSource,
     proposal: &ClaimProposal,
     target: Option<String>,
+    ticket_title: Option<&str>,
 ) -> Result<PreparedClaim, ClaimError> {
     if source.source_id.trim().is_empty() || source.revision.trim().is_empty() {
         return Err(ClaimError::InvalidSource);
@@ -272,6 +276,13 @@ fn prepare(
             block_sha256: sha256_hex(&block.text),
         });
     }
+    // Apply the original compactness limit first, then bind the exact prefix
+    // and remaining assertion in the same digest as the verified evidence.
+    let mut claim = proposal.claim.clone();
+    let attribution = match (ticket_title, &mut claim) {
+        (Some(title), Some(text)) => ticket::split(source, title, text)?,
+        _ => None,
+    };
     // All fields have infallible JSON representations (strings, integers, lists).
     let source_sha256 =
         sha256_hex(&serde_json::to_string(source).map_err(|_| ClaimError::InvalidSource)?);
@@ -280,10 +291,11 @@ fn prepare(
         revision: source.revision.clone(),
         locator: source.locator.clone(),
         source_sha256,
-        claim: proposal.claim.clone(),
+        claim,
         evidence,
         target,
         structure: None,
+        attribution,
     };
     let candidate_sha256 = candidate_digest(&candidate)?;
     Ok(PreparedClaim {
@@ -346,10 +358,26 @@ pub fn prepare_capture(
     proposal: &ClaimProposal,
     target: &str,
 ) -> Result<PreparedClaim, ClaimError> {
+    prepare_capture_with_title(source, proposal, target, "")
+}
+
+/// As in `prepare_capture`, with an optional provider title from the same
+/// verified revision. Never take the title from a generated proposal.
+pub fn prepare_capture_with_title(
+    source: &ClaimSource,
+    proposal: &ClaimProposal,
+    target: &str,
+    source_title: &str,
+) -> Result<PreparedClaim, ClaimError> {
     if target.trim().is_empty() {
         return Err(ClaimError::InvalidTarget);
     }
-    let prepared = prepare(source, proposal, Some(target.to_owned()))?;
+    let prepared = prepare(
+        source,
+        proposal,
+        Some(target.to_owned()),
+        Some(source_title),
+    )?;
     coverage::check_numbers(source, &prepared)?;
     Ok(prepared)
 }
@@ -379,6 +407,7 @@ pub fn prepare_structured_capture(
             evidence: proposal.evidence.clone(),
         },
         Some(target.to_owned()),
+        None,
     )?;
     let mut spans = Vec::new();
     let mut used_quotes = BTreeSet::new();
@@ -600,6 +629,52 @@ mod tests {
             bare.with_citation_review(&review).unwrap_err(),
             ClaimError::ReviewMismatch
         );
+    }
+
+    #[test]
+    fn title_attribution_requires_the_exact_leading_label_and_binds_the_title() {
+        let mut doc = source();
+        doc.locator = Some("https://linear.app/forest/issue/TREE-42/cedar".into());
+        let mut claim = proposal();
+        claim.claim = Some("[GROW-3b] Cedar permits 20 items.".into());
+        let prepare = |title| prepare_capture_with_title(&doc, &claim, "Cedar limit", title);
+        let first = prepare("[Ops] GROW-3b: Cedar limit").unwrap();
+        assert_eq!(
+            first.candidate.claim.as_deref(),
+            Some("Cedar permits 20 items.")
+        );
+        let next = prepare("[Ops] GROW-3b: New title").unwrap();
+        assert_ne!(first.candidate_sha256(), next.candidate_sha256());
+        for title in [
+            "",
+            "Refs GROW-3b: Cedar",
+            "GROW-3: Cedar",
+            "GROW-3bc: Cedar",
+        ] {
+            assert_eq!(prepare(title).unwrap_err(), ClaimError::UncitedNumber);
+        }
+        claim.claim = Some("TREE-42: ".into());
+        assert!(prepare_capture(&doc, &claim, "Cedar limit").is_err());
+    }
+
+    #[test]
+    fn attribution_cannot_come_from_a_slug_query_or_different_issue() {
+        let mut doc = source();
+        let mut claim = proposal();
+        claim.claim = Some("TREE-42: Cedar permits 20 items.".into());
+        for url in [
+            "https://linear.app/forest/issue/TREE-7/TREE-42",
+            "https://linear.app/forest/issue/TREE-42/../TREE-7",
+            "https://linear.app/forest/issue/TREE-7?ref=TREE-42",
+            "https://linear.app.example/forest/issue/TREE-42",
+            "https://linear.app/forest/issue/TREE-420",
+        ] {
+            doc.locator = Some(url.into());
+            assert_eq!(
+                prepare_capture(&doc, &claim, "Cedar limit").unwrap_err(),
+                ClaimError::UncitedNumber
+            );
+        }
     }
 
     #[test]
