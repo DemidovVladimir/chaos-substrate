@@ -13,9 +13,11 @@ const MAX_EVIDENCE: usize = 4;
 
 mod coverage;
 mod operation;
+mod quote_context;
 mod ticket;
 pub use coverage::{CitationDecision, CitedPart};
 pub use operation::prepare_with_operation_context;
+pub use quote_context::prepare_with_quote_context;
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -598,6 +600,28 @@ mod tests {
                 quote: "Cedar limit: 20 items.".into(),
             }],
         }
+    }
+
+    #[test]
+    fn context_never_repairs_invalid_input_or_combines_distinct_quotes() {
+        let mut src = source();
+        let mut p = proposal();
+        src.blocks[0].text = "Cedar limit: 20 items. Previous limit: 30 items.".into();
+        let prepare = |p: &ClaimProposal| prepare_with_quote_context(&src, p, "Limit?", "");
+        p.claim = Some("Cedar permits 30 items.".into());
+        assert!(prepare(&p).is_err());
+        p.evidence.push(Quote {
+            block: "L1.1".into(),
+            quote: "Previous limit: 30 items.".into(),
+        });
+        let original = prepare_capture_with_title(&src, &p, "Limit?", "").unwrap();
+        assert_eq!(
+            prepare(&p).unwrap().candidate_sha256(),
+            original.candidate_sha256()
+        );
+        p.claim = None;
+        p.evidence.clear();
+        assert!(prepare(&p).unwrap().candidate.evidence.is_empty());
     }
 
     #[test]

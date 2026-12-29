@@ -2,9 +2,9 @@
 //! returns compact prepared candidates or review dispositions. Opens no store.
 use chaos_substrate::domain::claim_review::{
     prepare_capture_with_title, prepare_claim, prepare_structured_capture,
-    prepare_with_operation_context, review_capture, review_capture_only, review_claim,
-    CaptureDecision, CitationDecision, ClaimError, ClaimProposal, ClaimSource, ReviewDecision,
-    StructuredProposal,
+    prepare_with_operation_context, prepare_with_quote_context, review_capture,
+    review_capture_only, review_claim, CaptureDecision, CitationDecision, ClaimError,
+    ClaimProposal, ClaimSource, ReviewDecision, StructuredProposal,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -17,6 +17,8 @@ struct Input {
     source_title: String,
     #[serde(default)]
     operation_context: bool,
+    #[serde(default)]
+    quote_context: bool,
     proposal: Option<ClaimProposal>,
     structured_proposal: Option<StructuredProposal>,
     target: Option<String>,
@@ -36,6 +38,10 @@ fn evaluate(input: Input) -> Value {
         &input.structured_proposal,
         input.target.as_deref(),
     ) {
+        (Some(proposal), None, Some(target)) if input.quote_context && !input.operation_context => {
+            prepare_with_quote_context(&input.source, proposal, target, &input.source_title)
+        }
+        (_, _, _) if input.quote_context => Err(ClaimError::InvalidProposal),
         (Some(proposal), None, Some(target)) if input.operation_context => {
             prepare_with_operation_context(&input.source, proposal, target, &input.source_title)
         }
@@ -88,6 +94,47 @@ fn main() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quote_context_keeps_four_spans_and_binds_the_trigger_and_unit() {
+        let mut request = json!({
+            "id":"quota",
+            "source":{"source_id":"record","revision":"v1","blocks":[
+                {"id":"A","line":1,"text":"If the link fails, Café retries after 15 seconds."},
+                {"id":"B","line":2,"text":"Log a warning."},
+                {"id":"C","line":3,"text":"Keep the queue."},
+                {"id":"D","line":4,"text":"Notify the owner."}
+            ]},
+            "proposal":{"claim":"If the link fails, Café retries after 15 seconds, logs a warning, keeps the queue and notifies the owner.",
+                "evidence":[{"block":"A","quote":"Café retries after 15"},
+                            {"block":"B","quote":"Log a warning."},
+                            {"block":"C","quote":"Keep the queue."},
+                            {"block":"D","quote":"Notify the owner."}]},
+            "target":"What happens on link failure?"
+        });
+        let run = |v: &Value| evaluate(serde_json::from_value(v.clone()).unwrap());
+        let original = run(&request);
+        request["quote_context"] = json!(true);
+        let expanded = run(&request);
+        let spans = expanded["prepared"]["evidence"].as_array().unwrap();
+        assert_eq!(spans.len(), 4);
+        assert_eq!(spans[0]["quote"], request["source"]["blocks"][0]["text"]);
+        assert_eq!(spans[0]["start_byte"], 0);
+        assert_eq!(
+            spans[0]["end_byte"],
+            spans[0]["quote"].as_str().unwrap().len()
+        );
+        assert_eq!(expanded["prepared"]["claim"], original["prepared"]["claim"]);
+        let old = &original["prepared"]["candidate_sha256"];
+        assert_ne!(expanded["prepared"]["candidate_sha256"], *old);
+        request["capture_only"] = json!(true);
+        request["capture_review"] =
+            json!({"candidate_sha256":old,"reviewer":"Source","verdict":"durable"});
+        assert_eq!(run(&request)["error"], "review_mismatch");
+        request["capture_review"] = Value::Null;
+        request["citation_review"] = json!({"candidate_sha256":old,"reviewer":"Quotes","parts":[]});
+        assert_eq!(run(&request)["error"], "review_mismatch");
+    }
 
     #[test]
     fn operation_context_adds_an_exact_heading_and_requires_new_reviews() {
