@@ -570,6 +570,52 @@ mod tests {
     }
 
     #[test]
+    fn verified_issue_attribution_is_separate_from_the_supported_claim() {
+        let mut doc = source();
+        doc.locator = Some("https://linear.app/forest/issue/TREE-42/limit".into());
+        let mut claim = proposal();
+        claim.claim = Some("TREE-42: Cedar permits 20 items.".into());
+        let prepared = prepare_capture(&doc, &claim, "Cedar limit").unwrap();
+        assert_eq!(
+            prepared.candidate.claim.as_deref(),
+            Some("Cedar permits 20 items.")
+        );
+        let review = CitationDecision {
+            candidate_sha256: prepared.candidate_sha256().into(),
+            reviewer: "Quote reviewer".into(),
+            parts: vec![CitedPart {
+                text: "Cedar permits 20 items.".into(),
+                evidence_indices: vec![0],
+            }],
+        };
+        assert!(prepared.with_citation_review(&review).is_ok());
+        claim.claim = Some("TREE-42: Cedar permits 42 items.".into());
+        assert_eq!(
+            prepare_capture(&doc, &claim, "Cedar limit").unwrap_err(),
+            ClaimError::UncitedNumber
+        );
+        claim.claim = Some("Cedar permits 20 items.".into());
+        let bare = prepare_capture(&doc, &claim, "Cedar limit").unwrap();
+        assert_eq!(
+            bare.with_citation_review(&review).unwrap_err(),
+            ClaimError::ReviewMismatch
+        );
+    }
+
+    #[test]
+    fn an_issue_reference_cannot_supply_a_negative_quantity() {
+        let mut doc = source();
+        doc.blocks[0].text = "See TREE-42 for the minimum temperature.".into();
+        let mut claim = proposal();
+        claim.claim = Some("The minimum is -42 degrees.".into());
+        claim.evidence[0].quote = doc.blocks[0].text.clone();
+        assert_eq!(
+            prepare_capture(&doc, &claim, "Minimum").unwrap_err(),
+            ClaimError::UncitedNumber
+        );
+    }
+
+    #[test]
     fn capture_requires_the_whole_number_inside_a_quote() {
         for (number, source_text, quote) in [
             ("50", "20 items", "20 items"),
