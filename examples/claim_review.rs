@@ -1,9 +1,10 @@
 //! Offline evaluation helper. Reads a private JSON batch from stdin and
 //! returns compact prepared candidates or review dispositions. Opens no store.
 use chaos_substrate::domain::claim_review::{
-    prepare_capture_with_title, prepare_claim, prepare_structured_capture, review_capture,
-    review_capture_only, review_claim, CaptureDecision, CitationDecision, ClaimError,
-    ClaimProposal, ClaimSource, ReviewDecision, StructuredProposal,
+    prepare_capture_with_title, prepare_claim, prepare_structured_capture,
+    prepare_with_operation_context, review_capture, review_capture_only, review_claim,
+    CaptureDecision, CitationDecision, ClaimError, ClaimProposal, ClaimSource, ReviewDecision,
+    StructuredProposal,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -14,6 +15,8 @@ struct Input {
     source: ClaimSource,
     #[serde(default)]
     source_title: String,
+    #[serde(default)]
+    operation_context: bool,
     proposal: Option<ClaimProposal>,
     structured_proposal: Option<StructuredProposal>,
     target: Option<String>,
@@ -33,6 +36,10 @@ fn evaluate(input: Input) -> Value {
         &input.structured_proposal,
         input.target.as_deref(),
     ) {
+        (Some(proposal), None, Some(target)) if input.operation_context => {
+            prepare_with_operation_context(&input.source, proposal, target, &input.source_title)
+        }
+        (_, _, _) if input.operation_context => Err(ClaimError::InvalidProposal),
         (Some(proposal), None, Some(target)) => {
             prepare_capture_with_title(&input.source, proposal, target, &input.source_title)
         }
@@ -76,4 +83,43 @@ fn main() -> anyhow::Result<()> {
     serde_json::to_writer(std::io::stdout().lock(), &results)?;
     println!();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn operation_context_adds_an_exact_heading_and_requires_new_reviews() {
+        let mut request = json!({
+            "id":"pilot",
+            "source":{"source_id":"record", "revision":"v1", "blocks":[
+                {"id":"A","line":1,"text":"2. `startJob` **at** `JOB_READY`**:**"},
+                {"id":"B","line":2,"text":"At JOB_READY, require consent before running."}
+            ]},
+            "proposal":{"claim":"startJob at JOB_READY requires consent before running.",
+                        "evidence":[{"block":"B","quote":"At JOB_READY, require consent before running."}]},
+            "target":"When is consent required?"
+        });
+        let run = |v: &Value| evaluate(serde_json::from_value(v.clone()).unwrap());
+        let original = run(&request);
+        request["operation_context"] = json!(true);
+        let updated = run(&request);
+        let evidence = updated["prepared"]["evidence"].as_array().unwrap();
+        assert_eq!(evidence.len(), 2);
+        assert_eq!(evidence[0], original["prepared"]["evidence"][0]);
+        assert_eq!(evidence[1]["quote"], "`startJob` **at** `JOB_READY`**:**");
+        assert_eq!(evidence[1]["block"], "A");
+        assert_eq!(evidence[1]["start_byte"], 3);
+        assert_eq!(updated["prepared"]["claim"], original["prepared"]["claim"]);
+        let old = &original["prepared"]["candidate_sha256"];
+        assert_ne!(updated["prepared"]["candidate_sha256"], *old);
+        request["capture_only"] = json!(true);
+        request["capture_review"] =
+            json!({"candidate_sha256":old,"reviewer":"Source","verdict":"durable"});
+        assert_eq!(run(&request)["error"], "review_mismatch");
+        request["capture_review"] = Value::Null;
+        request["citation_review"] = json!({"candidate_sha256":old,"reviewer":"Quotes","parts":[]});
+        assert_eq!(run(&request)["error"], "review_mismatch");
+    }
 }

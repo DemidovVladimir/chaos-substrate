@@ -12,8 +12,10 @@ const QUOTE_CHARS: usize = 200;
 const MAX_EVIDENCE: usize = 4;
 
 mod coverage;
+mod operation;
 mod ticket;
 pub use coverage::{CitationDecision, CitedPart};
+pub use operation::prepare_with_operation_context;
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -596,6 +598,79 @@ mod tests {
                 quote: "Cedar limit: 20 items.".into(),
             }],
         }
+    }
+
+    #[test]
+    fn operation_context_is_local_unique_and_optional() {
+        let mut src = source();
+        let mut p = proposal();
+        p.claim = Some("startJob at JOB_READY requires consent.".into());
+        p.evidence[0].quote = "Require consent.".into();
+        src.blocks[0].text = "　- startJob at JOB_READY: Require consent.".into();
+        let prepare =
+            |s: &ClaimSource, p: &ClaimProposal| prepare_with_operation_context(s, p, "Rule?", "");
+        let unchanged = |s: &ClaimSource, p: &ClaimProposal| {
+            let before = prepare_capture_with_title(s, p, "Rule?", "").unwrap();
+            assert_eq!(
+                prepare(s, p).unwrap().candidate_sha256(),
+                before.candidate_sha256()
+            );
+        };
+        let result = prepare(&src, &p).unwrap();
+        let extra = &result.candidate.evidence[1];
+        assert_eq!(extra.start_byte, "　- ".len());
+        assert_eq!(extra.quote, "startJob at JOB_READY:");
+        src.blocks[1].text = "startJob at JOB_READY: Other rule.".into();
+        unchanged(&src, &p);
+        src.blocks[1].text = "Other rule.".into();
+        for label in [
+            "restartJob at JOB_READY:",
+            "startJob at JOB_READ:",
+            "startJob at JOB_READY_NOW:",
+            "startJob after JOB_READY:",
+            "startJob at JOB_READY:extra",
+            "Do not startJob at JOB_READY:",
+        ] {
+            src.blocks[0].text = format!("{label} Require consent.");
+            unchanged(&src, &p);
+        }
+        src.blocks[0].text = "startJob at JOB_READY:".into();
+        p.evidence[0].block = "L2.1".into();
+        src.blocks[1].text = "Require consent.".into();
+        unchanged(&src, &p);
+        src.blocks[1].text = "At JOB_READY require consent.".into();
+        p.evidence[0].quote.clone_from(&src.blocks[1].text);
+        src.blocks[1].line = 4;
+        unchanged(&src, &p);
+        src.blocks[1].line = 2;
+        src.blocks[0].text.push_str(" Different rule.");
+        unchanged(&src, &p);
+    }
+
+    #[test]
+    fn operation_context_preserves_validation_budgets_and_abstentions() {
+        let mut src = source();
+        src.blocks[0].text = "startJob in JOB_READY: Read, check, sign, submit.".into();
+        let mut p = proposal();
+        p.claim = Some("startJob in JOB_READY requires signing.".into());
+        let prepare = |p: &ClaimProposal| prepare_with_operation_context(&src, p, "Rule?", "");
+        assert!(prepare(&p).is_err());
+        p.evidence[0].quote.clone_from(&src.blocks[0].text);
+        assert_eq!(prepare(&p).unwrap().candidate.evidence.len(), 1);
+        p.evidence = ["Read", "check", "sign", "submit"]
+            .into_iter()
+            .map(|q| Quote {
+                block: "L1.1".into(),
+                quote: q.into(),
+            })
+            .collect();
+        assert_eq!(prepare(&p).unwrap().candidate.evidence.len(), MAX_EVIDENCE);
+        p.evidence.truncate(1);
+        p.claim = Some("startJob in JOB_READY requires 99 signatures.".into());
+        assert!(prepare(&p).is_err());
+        p.claim = None;
+        p.evidence.clear();
+        assert!(prepare(&p).unwrap().candidate.evidence.is_empty());
     }
 
     #[test]

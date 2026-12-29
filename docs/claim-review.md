@@ -111,6 +111,31 @@ numeric spellings. The reviewer must establish meaning, including written-out
 quantities and whether a number applies to the correct role or unit. The
 host controls isolation and retains responsibility for human approval.
 
+### Optional operation and state evidence
+
+For targeted free-form proposals, call
+`prepare_with_operation_context(source, proposal, target, source_title)`
+or set `"operation_context": true` in the offline example on both preparation
+and review. The default is off. The verifier first checks the original
+proposal, including its numbers. It can then append one exact heading such
+as `startJob at JOB_READY:` without changing the assertion or earlier quotes.
+
+The assertion must name the lower camel case operation and upper snake case
+state exactly. The heading must start a block, optionally after a list marker,
+and join them with `at`, `in` or `during`. A citation must come from that
+block or, for a standalone heading, from the immediately following block
+on the next line and repeat an identifier there. Ambiguous headings, complete
+citations, abstentions and proposals using all four quotes are left alone.
+
+An added heading changes the fingerprint. Obtain fresh full-source and
+quote-only decisions. A heading alone cannot establish whether a change is
+implemented or whether a prerequisite holds.
+
+In a blinded trial, adding headings increased valid referrals from 2 to 11
+of 12 synthetic rules. Both versions rejected all 12 altered rules. On 14
+real issues, both forwarded the same two proposals and abstained twice.
+The only expanded real proposal still lacked a prerequisite. Keep human review.
+
 ### Verified Linear issue headings
 
 For a free-form targeted claim, use `IP-123: Cedar permits 20 items.` or
