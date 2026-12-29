@@ -95,6 +95,18 @@ fn numbers(text: &str) -> impl Iterator<Item = (usize, &str)> {
                 break;
             }
         }
+        // Keep a hyphenated reference intact on both sides of comparison.
+        // Its suffix alone cannot support a signed amount, or vice versa.
+        if text[start..].starts_with('-') {
+            let stem = text[..start]
+                .rsplit(|c: char| !c.is_alphanumeric())
+                .next()
+                .unwrap_or("");
+            if stem.starts_with(char::is_alphabetic) {
+                start -= stem.len();
+                while chars.next_if(|(_, c)| c.is_alphanumeric()).is_some() {}
+            }
+        }
         let end = chars.peek().map_or(text.len(), |&(i, _)| i);
         Some((start, &text[start..end]))
     })

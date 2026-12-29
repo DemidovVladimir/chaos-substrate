@@ -74,8 +74,8 @@ The comparison tables below describe earlier versions.
    `uncited_number` means a numeric literal lacks a whole match in the quotes,
    or a quote cuts through a number in its source block. Preserve spelling,
    signs, dates, decimals, group separators and attached percent signs. The
-   check is conservative and includes digits in identifiers. Avoid incidental
-   identifiers or quote them. Equivalent formats can require re-extraction.
+   check includes digits in identifiers, with the narrow exception for
+   verified issue headings below. Equivalent formats can require re-extraction.
 2. Assess authority, completeness and durability against the full source.
    For a positive free-form candidate, give a separate reviewer only its
    proposed text and the ordered, verified quote strings. Withhold the rest
@@ -110,6 +110,45 @@ question answering is unchanged. Rust verifies the submitted mapping and
 numeric spellings. The reviewer must establish meaning, including written-out
 quantities and whether a number applies to the correct role or unit. The
 host controls isolation and retains responsibility for human approval.
+
+### Verified Linear issue headings
+
+For a free-form targeted claim, use `IP-123: Cedar permits 20 items.` or
+`[IP-123] Cedar permits 20 items.` when you need an issue label. The key
+must exactly match the issue segment of the trusted provider locator,
+for example `https://linear.app/forest/issue/IP-123/cedar`. An issue key
+appearing elsewhere in the URL does not qualify.
+
+To use a work label such as `SKY-2b: `, call
+`prepare_capture_with_title(source, proposal, target, source_title)`.
+The offline example accepts the optional top-level string `source_title`.
+Supply the verified provider title from the same revision on both requests.
+After leading bracketed team tags it must start with that exact label and
+a colon followed by a space, as in `[Ops] SKY-2b: Cedar limits`.
+Use an uppercase alphabetic prefix of at least two letters, a hyphen,
+digits and at most one lowercase suffix letter. Never use model output as
+source metadata. As with the source body, the caller authenticates metadata.
+
+The returned `prepared.attribution.prefix` preserves the exact heading.
+Use `prepared.claim` for the quote-only check. It contains just the assertion.
+The original proposal still counts toward the length budget. The digest binds
+the prefix and, for a title label, the title hash. Resubmit the original
+proposal with the same metadata for review. Removing the prefix or changing
+the title used to recognize it invalidates the review.
+
+Only one explicit heading can be separated. Leave inline identifiers in the
+assertion and cite them directly. Neither the heading nor digits in a quoted
+ticket can supply an unrelated signed value. All dates, conditions, versions,
+limits and quantities in the body still require support. Keep the human gate.
+
+In the 29 December comparison, the old and new verifiers forwarded two
+and nine of nine valid controls respectively. Both blocked all 19 invalid
+controls. With the same 14 Linear proposals, both forwarded five of six
+audited valid claims. With issue keys deliberately added as headings to
+non-null proposals, counts changed from zero to five. Both preserved two
+abstentions. A separate replay with six source-title headings changed from
+zero to three valid referrals. No incorrect referrals appeared in these
+samples. The added headings are controlled variants of the original claims.
 
 ### Validation on 28 December
 

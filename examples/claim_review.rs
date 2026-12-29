@@ -1,7 +1,7 @@
 //! Offline evaluation helper. Reads a private JSON batch from stdin and
 //! returns compact prepared candidates or review dispositions. Opens no store.
 use chaos_substrate::domain::claim_review::{
-    prepare_capture, prepare_claim, prepare_structured_capture, review_capture,
+    prepare_capture_with_title, prepare_claim, prepare_structured_capture, review_capture,
     review_capture_only, review_claim, CaptureDecision, CitationDecision, ClaimError,
     ClaimProposal, ClaimSource, ReviewDecision, StructuredProposal,
 };
@@ -12,6 +12,8 @@ use serde_json::{json, Value};
 struct Input {
     id: String,
     source: ClaimSource,
+    #[serde(default)]
+    source_title: String,
     proposal: Option<ClaimProposal>,
     structured_proposal: Option<StructuredProposal>,
     target: Option<String>,
@@ -31,7 +33,9 @@ fn evaluate(input: Input) -> Value {
         &input.structured_proposal,
         input.target.as_deref(),
     ) {
-        (Some(proposal), None, Some(target)) => prepare_capture(&input.source, proposal, target),
+        (Some(proposal), None, Some(target)) => {
+            prepare_capture_with_title(&input.source, proposal, target, &input.source_title)
+        }
         (Some(proposal), None, None) => prepare_claim(&input.source, proposal),
         (None, Some(proposal), Some(target)) => {
             prepare_structured_capture(&input.source, proposal, target)
