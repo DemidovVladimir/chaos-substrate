@@ -111,6 +111,35 @@ numeric spellings. The reviewer must establish meaning, including written-out
 quantities and whether a number applies to the correct role or unit. The
 host controls isolation and retains responsibility for human approval.
 
+### Optional context for an incomplete quote
+
+When a quote cuts off a trigger or unit, call
+`prepare_with_quote_context(source, proposal, target, source_title)` or set
+`"quote_context": true` in the offline example on both preparation and review.
+This experimental option is off by default. Use it only on a targeted,
+free-form proposal. The example rejects combining it with `operation_context`.
+
+For example, a citation of `Café retries after 15` can expand in place to
+`If the link fails, Café retries after 15 seconds.` Each quote stays in its
+original block and slot. The verifier tries the trimmed block first. If it
+exceeds 25 words or 200 characters, it tries the enclosing text delimited
+by a period, question mark or exclamation mark followed by whitespace.
+These punctuation rules can split abbreviations. They cannot recover a
+prerequisite in another block or prove which unit belongs to a value.
+
+Expansion requires a unique, in-budget span containing the original bytes
+and adding letters or digits. Multiple citations of one block stay separate
+and unchanged. The original and expanded proposals must both pass validation.
+Obtain new full-source and quote-only reviews whenever the digest changes.
+Do not use this to reprocess already accepted candidates.
+
+In a paired check with four occupied slots, expanding quotes moved 11 of 12
+valid synthetic rules into human review versus zero originally. Both versions
+rejected all 12 altered rules. Across 14 real questions only one proposal
+changed. Fresh full-source review rejected it, reducing referrals from two
+to one. Both versions abstained twice. Keep the default workflow and human
+approval while assessing missing evidence.
+
 ### Optional operation and state evidence
 
 For targeted free-form proposals, call
